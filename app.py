@@ -89,16 +89,14 @@ def sync_active_scan():
 sync_active_scan()
 
 
-# ── 사이드바: API 키 · 모델 설정 ──────────────────────────
-with st.sidebar:
-    st.subheader("API · 모델")
+# ── API 키 · 모델 설정 (상단 팝오버에 담김) ───────────────
+def render_settings():
     s = config.get_settings()
     st.caption("OpenRouter 키: " +
                ("● 설정됨" if s.has_api_key else "✕ 없음 — 입력 필요"))
-
     key_in = st.text_input("OpenRouter API 키", type="password",
                            placeholder="sk-or-...", key="key_input")
-    persist_key = st.checkbox(".env 에 저장 (다음 실행에도 유지)", key="persist_key")
+    persist_key = st.checkbox(".env 에 저장", key="persist_key")
     if st.button("키 적용", use_container_width=True) and key_in.strip():
         model_config.apply_runtime(api_key=key_in.strip())
         if persist_key:
@@ -127,7 +125,6 @@ with st.sidebar:
         if persist_model:
             model_config.save_to_env(LLM_MODEL=model_sel)
         st.rerun()
-    st.caption(f"현재 모델: `{s.llm_model}`")
 
 
 # 진단 대상 프리셋 (사용자/관리자 사이트)
@@ -285,10 +282,11 @@ with top[0]:
         unsafe_allow_html=True)
 with top[1]:
     st.markdown(
-        f"<div style='text-align:right; padding-top:6px;'>"
-        f"<span class='pill'>Burp 경유</span>&nbsp;"
-        f"<span class='pill-off'>{config.get_settings().llm_model}</span></div>",
+        f"<div style='text-align:right;'>"
+        f"<span class='pill'>Burp 경유</span></div>",
         unsafe_allow_html=True)
+    with st.popover(f"⚙ {config.get_settings().llm_model}", use_container_width=True):
+        render_settings()
 st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER}; margin:10px 0 16px;'>",
             unsafe_allow_html=True)
 
@@ -363,7 +361,7 @@ with live:
         st.markdown(
             f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
             f" background:{theme.CREAM}; height:150px; min-height:90px; min-width:140px;"
-            f" resize:both; overflow:auto; display:flex; flex-direction:column;"
+            f" max-width:100%; resize:both; overflow:auto; display:flex; flex-direction:column;"
             f" align-items:center; justify-content:center; gap:6px; color:{theme.MUTE};'"
             f" title='오른쪽 아래 모서리를 드래그해 크기 조절'>"
             f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
