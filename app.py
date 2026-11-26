@@ -260,7 +260,24 @@ def tool_set_target(host: str | None = None, env: str | None = None) -> dict:
     return {"host": ss.host, "env": ss.env}
 
 
+def tool_run_task(task: str) -> dict:
+    """자유 지시를 브라우저 에이전트로 백그라운드 실행(라이브 뷰 표시)."""
+    if ss.active_scan:
+        return {"error": "이미 다른 작업이 진행 중 — 끝난 뒤 다시"}
+    sid = uuid.uuid4().hex
+    scan_store.new_run(sid, "작업", ss.host)
+    ss.active_scan = sid
+    threading.Thread(
+        target=agent_runner.run_scan_live,
+        args=(sid, ss.host, "", ss.max_rounds,
+              {**scan_options(), "free_task": task}),
+        daemon=True,
+    ).start()
+    return {"started": True, "task": task, "note": "라이브 뷰에서 진행 화면 확인"}
+
+
 CHAT_HANDLERS = {
+    "run_task": tool_run_task,
     "start_scan": tool_start_scan,
     "select_item": tool_select_item,
     "get_status": status_summary,

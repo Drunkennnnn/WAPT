@@ -213,7 +213,10 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
         browser = Browser("chromium", headless=False)
 
     # 3) 태스크 — 주통기 하네스 프롬프트 + 대상 + 항목 (한 번에 한 항목)
-    task = _build_task(target, item_code, options)
+    if options.get("free_task"):
+        task = _build_free_task(target, options["free_task"], options)
+    else:
+        task = _build_task(target, item_code, options)
 
     # highlight_actions: 에이전트가 클릭·입력하는 요소에 박스를 쳐서 관측을 쉽게 한다.
     # judge=False: 실행 후 스크린샷을 비전 모델로 재판단하는 기능을 끈다.
@@ -234,6 +237,21 @@ _INTENSITY = {
     "공세적": "강도=공세적: 적극적으로 익스플로잇하라. 필요하면 웹쉘 업로드·심화 공격까지 "
               "수행해 실제 영향도를 입증하라. (반드시 허가된 대상에 한함)",
 }
+
+
+def _build_free_task(target: str, task_text: str, options: dict) -> str:
+    """운영자의 자유 지시(로그인·탐색·임의 시도 등)를 에이전트 지시문으로 만든다."""
+    rules = [
+        "너는 '진단 허가를 받은' 대상에서 운영자의 지시를 수행하는 웹 자동화 에이전트다.",
+        f"대상 호스트: {target}",
+        f"운영자 지시: {task_text}",
+        "지시를 그 사이트 안에서 수행하라. 로그인·폼 입력·페이지 이동 등 필요한 조작을 해도 된다.",
+        _INTENSITY.get(options.get("intensity", "표준"), _INTENSITY["표준"]),
+    ]
+    if options.get("block_out_of_scope", True):
+        rules.append(f"대상 호스트({target}) 밖의 도메인·호스트엔 요청하지 마라.")
+    rules.append("끝나면 수행한 내용과 결과를 한국어로 간단히 요약하라.")
+    return "\n".join(rules)
 
 
 def _build_task(target: str, code: str, options: dict) -> str:
