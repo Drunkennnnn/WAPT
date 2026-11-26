@@ -61,11 +61,16 @@ class _StoreLogHandler(logging.Handler):
     def emit(self, record):
         try:
             import scan_store
+            name = record.name or ""
+            if not name.startswith("browser_use"):
+                return
             msg = record.getMessage().strip()
-            name = record.name
-            if name.startswith("browser_use.agent.loop") and msg.lower().startswith("step "):
+            if not msg:
+                return
+            low = msg.lower()
+            if low.startswith("step "):
                 scan_store.add_step(self.scan_id, "act", msg[:300])
-            elif name.startswith("browser_use.agent.service") and "completed" in msg:
+            elif "completed in" in low and "step" in low:
                 scan_store.add_step(self.scan_id, "obs", msg[:200])
         except Exception:
             pass   # 로깅 핸들러는 어떤 경우에도 예외를 올려선 안 됨
@@ -80,6 +85,9 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
     import scan_store
     handler = _StoreLogHandler(scan_id)
     bu_logger = logging.getLogger("browser_use")
+    # browser-use 가 이 로거 레벨을 WARNING 으로 올려도 스텝(INFO)을 받도록 보장
+    if bu_logger.level > logging.INFO or bu_logger.level == logging.NOTSET:
+        bu_logger.setLevel(logging.INFO)
     bu_logger.addHandler(handler)
     try:
         outcome = start_scan(target, item_code, max_rounds, options)
