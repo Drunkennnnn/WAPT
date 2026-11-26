@@ -32,6 +32,27 @@ _EXTRA_FLAGS = [
     "--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable",
 ]
 
+# 모달 대화상자(alert/confirm/prompt)를 문서 시작 시점에 무력화한다.
+# 사이트가 로드 즉시 alert 를 띄우면(예: "이 페이지를 사용할 수 없습니다") 에이전트가
+# 거기 걸려 멈춘다. CDP 의 javascriptDialogOpening 자동확인은 '이벤트 수신 vs alert 발생'
+# 레이스라 간헐적으로 놓친다. addScriptToEvaluateOnNewDocument 로 페이지 스크립트보다
+# 먼저 이 override 를 심으면 alert 자체가 뜨지 않아 레이스가 사라진다.
+#  - alert: 무시, confirm: 확인(true), prompt: 취소(null) 로 처리
+#  - onbeforeunload 도 제거해 이탈 확인창을 막는다
+_DIALOG_JS = r"""
+(function(){
+  try{
+    window.alert = function(){};
+    window.confirm = function(){ return true; };
+    window.prompt = function(){ return null; };
+    window.onbeforeunload = null;
+    window.addEventListener('beforeunload', function(e){
+      e.stopImmediatePropagation(); delete e.returnValue;
+    }, true);
+  }catch(e){}
+})();
+"""
+
 # 에이전트의 클릭·포커스·입력 지점을 가짜 커서 + 하이라이트로 보여주는 오버레이.
 # 모든 페이지에 주입한다(실제 크롬 창과 라이브 스크린샷 둘 다에 보임).
 _CURSOR_JS = r"""
@@ -207,6 +228,11 @@ class CDPLive:
                     self._sessions.append(sid)
                     self._urls[sid] = ti.get("url", "")
                     await self._send_nowait(sid, "Page.enable")
+                    # 모달 대화상자 무력화 먼저 주입(새 문서 + 현재 문서) — alert 레이스 제거
+                    await self._send_nowait(sid, "Page.addScriptToEvaluateOnNewDocument",
+                                            {"source": _DIALOG_JS})
+                    await self._send_nowait(sid, "Runtime.evaluate",
+                                            {"expression": _DIALOG_JS})
                     # 커서·하이라이트 오버레이 주입 (새 문서 + 현재 문서)
                     await self._send_nowait(sid, "Page.addScriptToEvaluateOnNewDocument",
                                             {"source": _CURSOR_JS})
