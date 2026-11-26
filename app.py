@@ -24,9 +24,13 @@ from jutonggi import load_items
 
 st.set_page_config(page_title="JM컬렉션 AI 자율진단 콘솔", layout="wide")
 st.markdown(theme.css(), unsafe_allow_html=True)
-# 상단이 잘리지 않게 본문 위 여백 확보
-st.markdown("<style>.block-container{padding-top:3rem !important;}</style>",
-            unsafe_allow_html=True)
+# Streamlit 기본 툴바/푸터 숨기고 본문 위 여백 확보 (깔끔하게)
+st.markdown(
+    "<style>"
+    "header[data-testid='stHeader']{display:none;}"
+    "footer{display:none;}"
+    ".block-container{padding-top:2.2rem !important;}"
+    "</style>", unsafe_allow_html=True)
 
 ITEMS = load_items()
 CODES = {it["code"].upper(): it for it in ITEMS}
@@ -60,6 +64,7 @@ def init_state():
     ss.setdefault("attach_cdp", "http://127.0.0.1:9222")  # 기존 크롬 CDP 주소
     ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
     ss.setdefault("use_burp", False)         # 트래픽을 Burp 프록시로 보냄
+    ss.setdefault("page", "진단")             # 진단 | 결과
 
 
 init_state()
@@ -328,7 +333,7 @@ def handle_command(text: str) -> str:
 
 
 # ── 상단 바 ──────────────────────────────────────────────
-top = st.columns([3, 1])
+top = st.columns([2.2, 1.3, 1])
 with top[0]:
     st.markdown(
         f"<div style='display:flex; align-items:center; gap:10px;'>"
@@ -336,6 +341,13 @@ with top[0]:
         f"JM컬렉션 웹 취약점 AI 자율진단 콘솔</span></div>",
         unsafe_allow_html=True)
 with top[1]:
+    # 페이지 네비 (진단 콘솔 / 결과)
+    nav = st.segmented_control("페이지", ["진단", "결과"],
+                               default=ss.page, label_visibility="collapsed")
+    if nav and nav != ss.page:
+        ss.page = nav
+        st.rerun()
+with top[2]:
     # 실제 설정 상태 표시 (크롬 실행 방식 + Burp 경유 여부)
     mode_txt = {"launch": "새 창", "attach": "기존 창", "off": "기본"}[ss.chrome_mode]
     pills = [f"<span class='pill'>{mode_txt}</span>"]
@@ -442,7 +454,7 @@ def render_live(fullscreen: bool = False):
                           use_container_width=True, key=f"fs_btn_{fullscreen}"):
             ss.live_fullscreen = not fullscreen
             st.rerun()
-        box_h = "72vh" if fullscreen else "150px"
+        box_h = "80vh" if fullscreen else "460px"
         if ss.live_shot:
             # 실제 크롬 스크린샷을 박스에 표시
             st.markdown(
@@ -475,88 +487,114 @@ def render_live(fullscreen: bool = False):
 _VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
 
 
-def render_results():
+def render_progress_mini():
+    """콘솔용 간단 진행 표시 (등급·취약·진행 그리드)."""
     with st.container(border=True):
-        st.markdown(theme.panel_label("결과"), unsafe_allow_html=True)
+        done = len(ss.results)
+        vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
+        g = st.columns(3)
+        g[0].markdown(theme.kpi("종합 등급", compute_grade(ss.results),
+                      theme.VULN if vuln else theme.INK), unsafe_allow_html=True)
+        g[1].markdown(theme.kpi("취약", f"{vuln}"), unsafe_allow_html=True)
+        g[2].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
+        st.markdown(theme.progress_grid(ITEMS, ss.results, ss.selected, ss.running),
+                    unsafe_allow_html=True)
+        st.caption("자세한 결과는 상단 '결과' 페이지에서 확인")
 
-        # 점검된 항목을 토글(expander)로 — 접어두면 세로로 안 길어짐
-        scanned = [it for it in ITEMS if it["code"] in ss.results]
-        if scanned:
-            for it in scanned:
-                code = it["code"]
-                r = ss.results[code]
-                icon = _VERDICT_ICON.get(r["verdict"], "⚪")
-                with st.expander(f"{icon} {code} · {it['name']} — {r['verdict']}",
-                                 expanded=(code == ss.selected)):
-                    st.markdown(f"**엔드포인트** `{r['endpoint']}`")
-                    st.markdown(f"**근거** {r['evidence']}")
-                    st.markdown(f"**조치** {r['remediation']}")
-        else:
-            st.markdown(f"<div style='font-size:12px; color:{theme.MUTE};'>"
-                        f"점검 전 — 결과 없음</div>", unsafe_allow_html=True)
 
-        st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
-        st.markdown(f"<div style='font-size:11px; color:{theme.MUTE}; margin-bottom:6px;'>"
-                    f"{len(ITEMS)}개 항목 진행</div>", unsafe_allow_html=True)
+def render_results_page():
+    """결과 전용 페이지 — 요약 + 항목별 상세."""
+    done = len(ss.results)
+    vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
+    review = sum(1 for r in ss.results.values() if r["verdict"] == "추가확인")
+    good = sum(1 for r in ss.results.values() if r["verdict"] == "양호")
+
+    with st.container(border=True):
+        st.markdown(theme.panel_label("진단 요약"), unsafe_allow_html=True)
+        st.caption(f"대상: http://{ss.host}/ · 환경: {ss.env}")
+        k = st.columns(5)
+        k[0].markdown(theme.kpi("종합 등급", compute_grade(ss.results),
+                      theme.VULN if vuln else theme.INK), unsafe_allow_html=True)
+        k[1].markdown(theme.kpi("취약", f"{vuln}", theme.VULN), unsafe_allow_html=True)
+        k[2].markdown(theme.kpi("추가확인", f"{review}", theme.CARAMEL), unsafe_allow_html=True)
+        k[3].markdown(theme.kpi("양호", f"{good}", theme.GOOD), unsafe_allow_html=True)
+        k[4].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
+        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
         st.markdown(theme.progress_grid(ITEMS, ss.results, ss.selected, ss.running),
                     unsafe_allow_html=True)
 
-        st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
-        done = len(ss.results)
-        vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
-        grade = compute_grade(ss.results)
-        g = st.columns(2)
-        g[0].markdown(theme.kpi("종합 등급", grade,
-                      theme.VULN if vuln else theme.INK), unsafe_allow_html=True)
-        g[1].markdown(theme.kpi("취약 항목", f"{vuln} / {done}"), unsafe_allow_html=True)
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+
+    with st.container(border=True):
+        st.markdown(theme.panel_label("항목별 결과"), unsafe_allow_html=True)
+        scanned = [it for it in ITEMS if it["code"] in ss.results]
+        if not scanned:
+            st.markdown(f"<div style='font-size:13px; color:{theme.MUTE};'>"
+                        f"아직 점검된 항목이 없습니다. '진단' 페이지에서 점검을 시작하세요.</div>",
+                        unsafe_allow_html=True)
+            return
+        # 취약 → 추가확인 → 양호 순으로 정렬
+        order = {"취약": 0, "추가확인": 1, "양호": 2}
+        scanned.sort(key=lambda it: order.get(ss.results[it["code"]]["verdict"], 3))
+        for it in scanned:
+            code = it["code"]
+            r = ss.results[code]
+            icon = _VERDICT_ICON.get(r["verdict"], "⚪")
+            with st.expander(f"{icon} {code} · {it['name']} — {r['verdict']}",
+                             expanded=(r["verdict"] == "취약")):
+                st.markdown(f"**엔드포인트** `{r['endpoint']}`")
+                st.markdown(f"**근거** {r['evidence']}")
+                st.markdown(f"**조치** {r['remediation']}")
 
 
+def render_chat():
+    with st.container(border=True):
+        st.markdown(theme.panel_label("명령 채팅"), unsafe_allow_html=True)
+        for m in ss.messages[-8:]:
+            with st.chat_message(m["role"]):
+                st.markdown(m["content"])
+        # 모델·API 토글 — 채팅 입력창 바로 위 (클로드식)
+        bar = st.columns([1, 3])
+        with bar[0]:
+            with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
+                            use_container_width=True):
+                render_settings()
+
+    submitted = st.chat_input(
+        "자유롭게 말해 — 예: sql 인젝션 점검해줘 / 로그인하고 XSS 시도해봐",
+        accept_file=True, file_type=["png", "jpg", "jpeg", "webp", "gif"])
+    if submitted:
+        text = getattr(submitted, "text", submitted) or ""
+        files = list(getattr(submitted, "files", []) or [])
+        images = []
+        for f in files:
+            mime = getattr(f, "type", "") or "image/png"
+            images.append(f"data:{mime};base64,{base64.b64encode(f.getvalue()).decode()}")
+        if text.strip() or images:
+            history = list(ss.messages)
+            label = text + (f"  _[이미지 {len(images)}장 첨부]_" if images else "")
+            ss.messages.append({"role": "user", "content": label or "(이미지 첨부)"})
+            with st.spinner("생각 중..."):
+                reply = handle_chat(text, history, images=images or None)
+            ss.messages.append({"role": "assistant", "content": reply})
+            st.rerun()
+
+
+# ── 페이지 라우팅 ────────────────────────────────────────
 if ss.live_fullscreen:
     render_live(fullscreen=True)
+elif ss.page == "결과":
+    render_results_page()
 else:
-    ctrl, live, result = st.columns([0.9, 1.2, 1.0], gap="medium")
+    ctrl, live = st.columns([0.85, 1.6], gap="medium")
     with ctrl:
         render_control()
+        st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
+        render_progress_mini()
     with live:
         render_live()
-    with result:
-        render_results()
-
-
-# ── 채팅창 ───────────────────────────────────────────────
-st.markdown("<div style='height:18px;'></div>", unsafe_allow_html=True)
-with st.container(border=True):
-    st.markdown(theme.panel_label("명령 채팅"), unsafe_allow_html=True)
-    for m in ss.messages[-8:]:
-        with st.chat_message(m["role"]):
-            st.markdown(m["content"])
-
-    # 모델·API 토글 — 채팅 입력창 바로 위 (클로드식)
-    bar = st.columns([1, 3])
-    with bar[0]:
-        with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
-                        use_container_width=True):
-            render_settings()
-
-submitted = st.chat_input(
-    "자유롭게 말해 — 예: sql 인젝션 점검해줘 / 지금 어디까지 했어?",
-    accept_file=True, file_type=["png", "jpg", "jpeg", "webp", "gif"])
-if submitted:
-    # accept_file=True 면 .text / .files, 아니면 문자열
-    text = getattr(submitted, "text", submitted) or ""
-    files = list(getattr(submitted, "files", []) or [])
-    images = []
-    for f in files:
-        mime = getattr(f, "type", "") or "image/png"
-        images.append(f"data:{mime};base64,{base64.b64encode(f.getvalue()).decode()}")
-    if text.strip() or images:
-        history = list(ss.messages)
-        label = text + (f"  _[이미지 {len(images)}장 첨부]_" if images else "")
-        ss.messages.append({"role": "user", "content": label or "(이미지 첨부)"})
-        with st.spinner("생각 중..."):
-            reply = handle_chat(text, history, images=images or None)
-        ss.messages.append({"role": "assistant", "content": reply})
-        st.rerun()
+    st.markdown("<div style='height:16px;'></div>", unsafe_allow_html=True)
+    render_chat()
 
 
 # ── 백그라운드 진단이 도는 동안 짧은 주기로 폴링(라이브 갱신) ──
