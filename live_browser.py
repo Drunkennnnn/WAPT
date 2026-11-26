@@ -158,9 +158,11 @@ class CDPLive:
                                     {"autoAttach": True, "waitForDebuggerOnStart": False,
                                      "flatten": True})
             try:
+                # 스크린샷 폴링은 하지 않는다 — 미러링은 브라우저(iframe)가 screencast 로
+                # 직접 받는다(컴포지터 프레임 그대로 → 강제 리페인트 없음 → 깜빡임 없음).
+                # 이 루프는 연결 유지·이벤트 수신(알림창 확인·커서 주입)만 담당한다.
                 while not self._stop:
-                    await self._shoot()
-                    await asyncio.sleep(self.interval)
+                    await asyncio.sleep(0.5)
             finally:
                 recv.cancel()
 
@@ -210,10 +212,9 @@ class CDPLive:
                                             {"source": _CURSOR_JS})
                     await self._send_nowait(sid, "Runtime.evaluate",
                                             {"expression": _CURSOR_JS})
-                    # 뷰포트를 16:9(1280x720)로 고정 → 스크린샷에 좌우 검은 여백이 안 생긴다.
-                    await self._send_nowait(sid, "Emulation.setDeviceMetricsOverride",
-                        {"width": 1280, "height": 720, "deviceScaleFactor": 1,
-                         "mobile": False})
+                    # 뷰포트는 건드리지 않는다(헤드풀 실제 창을 자연 크기로 둠 →
+                    # setDeviceMetricsOverride 로 인한 창 리사이즈 깜빡임 없음).
+                    # 미러의 좌우 여백은 iframe 쪽 object-fit:contain 이 처리한다.
             elif method == "Target.detachedFromTarget":
                 sid = m["params"].get("sessionId")
                 if sid in self._sessions:
@@ -229,20 +230,3 @@ class CDPLive:
                 await self._send_nowait(sess, "Page.handleJavaScriptDialog",
                                         {"accept": True})
                 scan_store.add_step(self.scan_id, "obs", "JS 대화상자 자동 확인(accept)")
-
-    async def _shoot(self):
-        import scan_store
-        sid = self._pick_session()
-        if not sid:
-            return
-        try:
-            # fromSurface 기본값이라 배경 탭도 렌더 표면에서 캡처된다.
-            # (bringToFront 는 포커스를 계속 뺏어 창이 불안정해지므로 쓰지 않는다)
-            r = await self._request(sid, "Page.captureScreenshot",
-                                    {"format": "jpeg", "quality": 45,
-                                     "captureBeyondViewport": False})
-            data = r.get("data")
-            if data:
-                scan_store.set_shot(self.scan_id, "data:image/jpeg;base64," + data)
-        except Exception:
-            pass

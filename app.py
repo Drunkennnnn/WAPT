@@ -501,8 +501,11 @@ def render_control():
                   help="진행 중 점검은 크롬 창을 닫거나 터미널에서 멈춰라")
 
 
-# 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 captureScreenshot 을 빠르게 폴링
-# (screencast 는 배경 탭에서 흰 프레임이 와서, 배경도 잡히는 captureScreenshot 사용)
+# 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
+# screencast 는 컴포지터가 이미 만든 프레임을 넘겨받는 방식이라 창을 강제로 다시 그리지
+# 않는다(= 헤드풀 창이 깜빡이지 않음). 단 '보이는(앞) 탭'만 프레임을 내므로, 에이전트가
+# 작업하는 host 탭을 bringToFront 로 한 번 앞에 세운 뒤 그 탭을 screencast 한다
+# (앞으로 세우는 건 '대상 탭이 바뀔 때만' 1회 → 포커스 뺏는 루프가 아니라 안정적).
 _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 <style>html,body{margin:0;background:#000;font:11px -apple-system,sans-serif}
 #v{width:100%;height:470px;object-fit:contain;background:#000}
@@ -512,31 +515,40 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 (function(){
   var WS="__WS__", HOST="__HOST__";
   var img=document.getElementById('v'), st=document.getElementById('s');
-  var ws, idc=0, urls={}, pend={}, timer=null;
+  var ws, idc=0, urls={}, cur=null;
   function send(sess,method,params){var id=++idc;var m={id:id,method:method,params:params||{}};
     if(sess)m.sessionId=sess; ws.send(JSON.stringify(m)); return id;}
-  function req(sess,method,params){return new Promise(function(res){var id=send(sess,method,params);
-    pend[id]=res; setTimeout(function(){if(pend[id]){delete pend[id];res(null);}},4000);});}
   function preferred(){var k=Object.keys(urls);
     for(var i=k.length-1;i>=0;i--){if(HOST&&(urls[k[i]]||'').indexOf(HOST)>=0)return k[i];}
+    for(var j=k.length-1;j>=0;j--){if((urls[k[j]]||'').indexOf('http')===0)return k[j];}
     return k.length?k[k.length-1]:null;}
-  async function shoot(){ if(!ws||ws.readyState!==1)return; var sid=preferred(); if(!sid)return;
-    try{var r=await req(sid,'Page.captureScreenshot',{format:'jpeg',quality:55});
-      if(r&&r.data){img.src='data:image/jpeg;base64,'+r.data; st.textContent='실시간 영상';}}catch(e){} }
+  function retarget(){ if(!ws||ws.readyState!==1)return; var sid=preferred();
+    if(sid===cur)return;                              // 대상 탭 안 바뀌면 아무것도 안 함
+    if(cur){try{send(cur,'Page.stopScreencast',{});}catch(e){}}
+    cur=sid;
+    if(cur){ send(cur,'Page.bringToFront',{});        // 그 탭을 앞으로(실제 창에도 보이게) — 1회
+      send(cur,'Page.startScreencast',
+           {format:'jpeg',quality:55,everyNthFrame:1,maxWidth:1280,maxHeight:720}); }
+  }
   function start(){
     ws=new WebSocket(WS);
     ws.onopen=function(){ st.textContent='연결됨 — 화면 수신 중…';
-      send(null,'Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:false,flatten:true});
-      if(timer)clearInterval(timer); timer=setInterval(shoot,350); };
+      send(null,'Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:false,flatten:true}); };
     ws.onmessage=function(e){ var m;try{m=JSON.parse(e.data);}catch(x){return;}
-      if(m.id&&pend[m.id]){ pend[m.id](m.result||{}); delete pend[m.id]; return; }
       if(m.method==='Target.attachedToTarget'){ var ti=m.params.targetInfo,sid=m.params.sessionId;
-        if(ti.type==='page'){urls[sid]=ti.url||''; send(sid,'Page.enable');} }
-      else if(m.method==='Target.detachedFromTarget'){ delete urls[m.params.sessionId]; }
+        if(ti.type==='page'){urls[sid]=ti.url||''; send(sid,'Page.enable'); retarget();} }
+      else if(m.method==='Target.detachedFromTarget'){ var d=m.params.sessionId;
+        delete urls[d]; if(d===cur)cur=null; retarget(); }
       else if(m.method==='Page.frameNavigated'){ var f=m.params.frame;
-        if(f&&!f.parentId&&m.sessionId)urls[m.sessionId]=f.url; }
+        if(f&&!f.parentId&&m.sessionId){urls[m.sessionId]=f.url; retarget();} }
+      else if(m.method==='Page.screencastFrame'){
+        // 반드시 ack 해야 다음 프레임이 온다(backpressure 제어)
+        send(m.sessionId,'Page.screencastFrameAck',{sessionId:m.params.sessionId});
+        if(m.sessionId===cur && m.params && m.params.data){
+          img.src='data:image/jpeg;base64,'+m.params.data; st.textContent='실시간 영상'; }
+      }
     };
-    ws.onclose=function(){ st.textContent='재연결 중…'; if(timer)clearInterval(timer); setTimeout(start,1000); };
+    ws.onclose=function(){ st.textContent='재연결 중…'; cur=null; setTimeout(start,1000); };
     ws.onerror=function(){ try{ws.close();}catch(e){} };
   }
   start();
