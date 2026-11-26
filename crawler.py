@@ -74,21 +74,48 @@ class _FormParser(HTMLParser):
             self._cur = None
 
 
+# JS/메타 리다이렉트(window.location.replace('/adminLoginForm.do') 등) 탐지
+_REDIR_RE = re.compile(
+    r"""location\s*(?:\.\s*(?:replace|assign|href)\s*)?(?:=|\()\s*["']([^"']+)["']""",
+    re.I)
+_META_RE = re.compile(r"""<meta[^>]+http-equiv=["']?refresh[^>]*url=([^"'>\s]+)""", re.I)
+
+
+def _find_login_form(sess, url, proxies, timeout, hops=3):
+    """url 에서 시작해, 리다이렉트를 따라가며 비밀번호 필드가 있는 폼을 찾는다."""
+    try:
+        r = sess.get(url, proxies=proxies, verify=False, timeout=timeout)
+    except Exception as e:
+        return None, None, f"로그인 페이지 요청 실패: {e}"
+    host = urlparse(url).hostname
+    for _ in range(hops):
+        p = _FormParser()
+        p.feed(r.text)
+        form = next((f for f in p.forms
+                     if any(i["type"] == "password" for i in f["inputs"])), None)
+        if form:
+            return r, form, None
+        m = _REDIR_RE.search(r.text) or _META_RE.search(r.text)
+        if not m:
+            break
+        nxt = urljoin(r.url, m.group(1).split(";")[0])
+        if urlparse(nxt).hostname != host:
+            break
+        try:
+            r = sess.get(nxt, proxies=proxies, verify=False, timeout=timeout)
+        except Exception:
+            break
+    return r, None, "로그인 폼(비밀번호 필드)을 못 찾음"
+
+
 def _auto_login(sess, login_url, uid, pw, proxies, timeout):
     """로그인 폼을 파싱해 계정을 POST 하고, 로그인 후 랜딩 URL 을 돌려준다.
 
     반환: (성공여부, 메모, 랜딩URL)
     """
-    try:
-        r = sess.get(login_url, proxies=proxies, verify=False, timeout=timeout)
-    except Exception as e:
-        return False, f"로그인 페이지 요청 실패: {e}", None
-    p = _FormParser()
-    p.feed(r.text)
-    form = next((f for f in p.forms
-                 if any(i["type"] == "password" for i in f["inputs"])), None)
-    if not form:
-        return False, "로그인 폼(비밀번호 필드)을 못 찾음", None
+    r, form, err = _find_login_form(sess, login_url, proxies, timeout)
+    if form is None:
+        return False, err, (r.url if r is not None else None)
 
     data, passf = {}, None
     for i in form["inputs"]:
