@@ -433,13 +433,19 @@ def render_control():
             st.caption("사이트 전체 페이지·입력 포인트를 에이전트가 자율 순회")
 
         # 사이트 크롤 — URL 을 미리 모아 에이전트가 그 페이지들을 우선 점검
-        if st.button("🕸 사이트 크롤 (URL 수집)", use_container_width=True):
+        # 로그인 계정이 있으면 로그인한 상태로 크롤(로그인 뒤 페이지까지)
+        _has_login = bool(ss.login_id and ss.login_pw)
+        _crawl_label = "🕸 사이트 크롤 (로그인 후)" if _has_login else "🕸 사이트 크롤 (URL 수집)"
+        if st.button(_crawl_label, use_container_width=True):
             import crawler
             proxy = config.get_settings().burp_proxy if ss.use_burp else None
+            login = ({"id": ss.login_id, "pw": ss.login_pw, "url": ss.login_url}
+                     if _has_login else None)
             with st.spinner("크롤 중…"):
                 ss.crawled_urls = crawler.crawl(f"http://{ss.host}/",
-                                                max_pages=40, proxy=proxy)
-            st.success(f"{len(ss.crawled_urls)}개 페이지 수집")
+                                                max_pages=40, proxy=proxy, login=login)
+            st.success(f"{len(ss.crawled_urls)}개 페이지 수집"
+                       + (" (로그인 세션)" if _has_login else ""))
         if ss.crawled_urls:
             with st.expander(f"수집 페이지 {len(ss.crawled_urls)}개"):
                 st.caption("  \n".join(ss.crawled_urls[:60]))
