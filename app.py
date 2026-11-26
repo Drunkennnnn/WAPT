@@ -336,9 +336,14 @@ with top[0]:
         f"JM컬렉션 웹 취약점 AI 자율진단 콘솔</span></div>",
         unsafe_allow_html=True)
 with top[1]:
+    # 실제 설정 상태 표시 (크롬 실행 방식 + Burp 경유 여부)
+    mode_txt = {"launch": "새 창", "attach": "기존 창", "off": "기본"}[ss.chrome_mode]
+    pills = [f"<span class='pill'>{mode_txt}</span>"]
+    if ss.use_burp and ss.chrome_mode == "launch":
+        pills.append("<span class='pill'>Burp 경유</span>")
     st.markdown(
         f"<div style='text-align:right; padding-top:6px;'>"
-        f"<span class='pill'>Burp 경유</span></div>",
+        f"{'&nbsp;'.join(pills)}</div>",
         unsafe_allow_html=True)
 st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER}; margin:10px 0 16px;'>",
             unsafe_allow_html=True)
