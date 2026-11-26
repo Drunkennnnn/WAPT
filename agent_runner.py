@@ -12,6 +12,10 @@ DEMO = False → _real_scan() 을 호출한다 (아직 미구현, 설계 메모�
 ────────────────────────────────────────────────────────────
 """
 
+import asyncio
+import re
+from urllib.parse import urlparse
+
 from config import get_settings, require_api_key
 
 DEMO = True
@@ -62,27 +66,146 @@ def _demo_outcome(target: str, code: str) -> dict:
 
 
 def _real_scan(target: str, item_code: str, max_rounds: int, options: dict) -> dict:
-    """실제 진단 연결 지점 — 아직 미구현.
+    """browser-use(DeepSeek) 에이전트로 한 항목을 실제 점검한다.
 
-    구현 시 이 안에서 할 일(설계):
-      1) browser-use 의 Agent 를 만든다.
-         - llm     : OpenRouter 의 DeepSeek (환경변수 OPENROUTER_API_KEY,
-                     base_url=https://openrouter.ai/api/v1, OpenAI 호환)
-         - browser : 헤드풀 크롬, proxy = 127.0.0.1:8080 (Burp), Burp CA 신뢰 설정
-         - task    : 주통기 하네스 프롬프트 + target + item_code (한 번에 한 항목)
-         - options : block_destructive / block_out_of_scope 를 프롬프트 안전수칙으로 주입
-      2) 매 스텝 스크린샷·행동 로그를 공유 store(sqlite/json/queue)에 기록한다.
-         (대시보드는 session_state 가 아니라 그 store 를 짧은 주기로 폴링해야
-          별도 프로세스에서 돈 결과를 볼 수 있다 — README 참고)
-      3) 끝나면 위 '계약' 형식의 dict 로 항목별 verdict 를 반환한다.
+    주의 — browser-use 는 버전마다 API 가 달라진다. 아래는 최신 계열(ChatOpenAI +
+    BrowserProfile + Agent.run) 기준이며, 설치된 버전에 맞게 조정이 필요할 수 있다.
+    또한 이 함수는 동기(app.py 가 동기 호출)라서 async 에이전트를 asyncio.run 으로 감싼다.
+    실행 중 라이브 화면 갱신은 안 되고(블로킹), 끝난 뒤 history 에서 스텝을 뽑아 돌려준다.
+    별도 프로세스 + 공유 store 폴링으로 실시간 관측하는 건 다음 단계 작업이다(README).
 
-    실제 공격 트래픽을 대상에 보내는 것은 이 에이전트(사용자 실행)가 하는 일이다.
+    대상에 실제 요청을 보내는 주체는 이 에이전트다. 반드시 팀이 '진단 허가를 받은'
+    대상에만 돌릴 것 — options 의 안전수칙이 프롬프트로 주입된다.
     """
-    settings = get_settings()
-    require_api_key()  # 키 없으면 여기서 바로 에러
-    # TODO: settings.openrouter_api_key / openrouter_base_url / llm_model / burp_proxy 로
-    #       browser-use Agent 구성
-    raise NotImplementedError(
-        "실제 진단 미구현. agent_runner._real_scan 에 browser-use + DeepSeek + Burp "
-        "연결을 넣고 DEMO=False 로 바꿔라. (설계 메모는 이 함수 docstring 참고)"
+    require_api_key()  # 키 없으면 여기서 바로 명확한 에러
+    return asyncio.run(_run_agent(target, item_code, max_rounds, options))
+
+
+async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict) -> dict:
+    s = get_settings()
+    try:
+        from browser_use import Agent, BrowserProfile, ChatOpenAI
+    except ImportError as e:
+        raise RuntimeError(
+            "browser-use 가 설치되지 않았습니다. `pip install browser-use` 후 "
+            "`playwright install chromium` 을 실행하세요."
+        ) from e
+
+    # 1) LLM — OpenRouter 의 DeepSeek (OpenAI 호환)
+    llm = ChatOpenAI(
+        model=s.llm_model,
+        base_url=s.openrouter_base_url,
+        api_key=s.openrouter_api_key,
     )
+
+    # 2) 브라우저 — 헤드풀 크롬 + Burp 프록시 + Burp CA 로 인한 인증서 오류 무시
+    #    (운영자 PC 에 Burp CA 를 설치했다면 --ignore-certificate-errors 는 빼도 된다)
+    profile = BrowserProfile(
+        headless=False,
+        proxy={"server": s.burp_proxy},
+        args=["--ignore-certificate-errors"],
+    )
+
+    # 3) 태스크 — 주통기 하네스 프롬프트 + 대상 + 항목 (한 번에 한 항목)
+    task = _build_task(target, item_code, options)
+
+    agent = Agent(task=task, llm=llm, browser_profile=profile)
+    history = await agent.run(max_steps=max_rounds)
+
+    return _history_to_outcome(history, target, item_code)
+
+
+def _build_task(target: str, code: str, options: dict) -> str:
+    """주통기 항목 하나에 대한 에이전트 지시문을 만든다.
+
+    항목의 상세 criteria/remediation 이 주통기 JSON 에 있으면 그걸 근거로 쓰도록
+    load_items() 가 코드·명칭을 제공한다(상세는 아직 코드/명칭만 로드).
+    """
+    from jutonggi import load_items
+
+    name = next((it["name"] for it in load_items()
+                 if it["code"].upper() == code.upper()), code)
+
+    rules = [
+        "너는 '진단 허가를 받은' 대상에 대해서만 점검을 수행하는 웹 취약점 진단 에이전트다.",
+        f"대상 호스트: {target}",
+        f"점검 항목: [{code}] {name} — 이 항목 하나만 점검한다.",
+        "모든 트래픽은 설정된 프록시(Burp)를 경유한다. 프록시/브라우저 설정은 바꾸지 마라.",
+    ]
+    if options.get("block_destructive", True):
+        rules.append("DROP/DELETE/UPDATE 등 데이터를 파괴·변경하는 행위는 절대 하지 마라. "
+                     "읽기 전용으로 취약 여부만 '증명'할 수 있는 최소한의 입력만 사용한다.")
+    if options.get("block_out_of_scope", True):
+        rules.append(f"대상 호스트({target}) 밖의 어떤 도메인·호스트에도 요청하지 마라.")
+    rules += [
+        "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
+        "마지막에 반드시 아래 형식으로 결론을 한 줄로 명시한다:",
+        "  판단: <양호|취약|추가확인> / 엔드포인트: <URL> / 근거: <criteria 대조 근거> "
+        "/ 조치: <remediation 권고>",
+    ]
+    return "\n".join(rules)
+
+
+# ── history → 대시보드 계약 변환 ─────────────────────────
+_VERDICTS = ("취약", "양호", "추가확인")
+
+
+def _history_to_outcome(history, target: str, code: str) -> dict:
+    """browser-use 의 실행 history 를 app.py 가 기대하는 dict 로 변환한다.
+
+    history API 도 버전마다 다르다(final_result / model_actions / urls 등).
+    없는 속성은 getattr 로 안전하게 건너뛴다.
+    """
+    final_text = _safe_call(history, "final_result") or ""
+
+    steps = []
+    actions = _safe_call(history, "model_actions") or []
+    for a in actions:
+        steps.append(("act", str(a)[:200]))
+    thoughts = _safe_call(history, "model_thoughts") or []
+    for t in thoughts:
+        steps.append(("think", str(t)[:200]))
+    if final_text:
+        steps.append(("verdict", str(final_text)[:300]))
+    if not steps:
+        steps = [("obs", "에이전트 실행 완료 — 상세 로그를 history 에서 추출하지 못함")]
+
+    urls = _safe_call(history, "urls") or []
+    endpoint = (urls[-1] if urls else f"http://{target}/")
+
+    return {
+        "steps": steps,
+        "burp_requests": len(actions),
+        "action": f"{code} 점검 완료",
+        "result": {
+            "verdict": _parse_verdict(final_text),
+            "endpoint": _parse_field(final_text, "엔드포인트") or str(endpoint),
+            "evidence": _parse_field(final_text, "근거") or final_text or "(근거 없음)",
+            "remediation": _parse_field(final_text, "조치") or "(조치 권고 없음)",
+        },
+    }
+
+
+def _safe_call(obj, attr):
+    fn = getattr(obj, attr, None)
+    if fn is None:
+        return None
+    try:
+        return fn() if callable(fn) else fn
+    except Exception:
+        return None
+
+
+def _parse_verdict(text: str) -> str:
+    m = re.search(r"판단\s*[:：]\s*(취약|양호|추가확인)", text or "")
+    if m:
+        return m.group(1)
+    for v in _VERDICTS:          # 형식을 안 지켰으면 본문에서 찾아본다
+        if v in (text or ""):
+            return v
+    return "추가확인"
+
+
+def _parse_field(text: str, label: str) -> str:
+    m = re.search(rf"{label}\s*[:：]\s*(.+?)(?:\s*/\s*\w+\s*[:：]|$)", text or "")
+    return m.group(1).strip() if m else ""

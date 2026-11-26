@@ -2,6 +2,7 @@
 python-dotenv>=1.0     # .env 에서 OPENROUTER_API_KEY 등 로드 (config.py)
 openai>=1.40           # 명령 채팅 LLM (OpenRouter · OpenAI 호환, chat_agent.py)
 
-# ── 실제 에이전트 연결 시 추가 (agent_runner._real_scan) ──
+# ── 실제 진단(DEMO=False) 때만 필요. UI/채팅만 쓰면 설치 불필요 ──
+# agent_runner._real_scan 이 lazy import 하므로 데모 모드엔 없어도 된다.
 # browser-use         # 헤드풀 크롬을 LLM이 모는 에이전트 루프
 # playwright          # browser-use 백엔드 (설치 후 `playwright install chromium`)
