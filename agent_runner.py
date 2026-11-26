@@ -182,6 +182,17 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
     return _history_to_outcome(history, target, item_code)
 
 
+# 진단 수준별 공격 강도 지침 (프롬프트 주입)
+_INTENSITY = {
+    "안전": "강도=안전: 읽기 전용으로 취약 '징후'만 관찰한다. 데이터 변경·삭제, 파일/웹쉘 "
+            "업로드, 파괴적 행위는 일체 하지 마라.",
+    "표준": "강도=표준: 일반적인 페이로드로 취약 여부를 '증명'하되, 데이터 파괴·삭제는 "
+            "하지 마라.",
+    "공세적": "강도=공세적: 적극적으로 익스플로잇하라. 필요하면 웹쉘 업로드·심화 공격까지 "
+              "수행해 실제 영향도를 입증하라. (반드시 허가된 대상에 한함)",
+}
+
+
 def _build_task(target: str, code: str, options: dict) -> str:
     """주통기 항목 하나에 대한 에이전트 지시문을 만든다.
 
@@ -205,9 +216,17 @@ def _build_task(target: str, code: str, options: dict) -> str:
     ]
     if item:
         rules.append(_item_briefing(item))
-    if options.get("block_destructive", True):
-        rules.append("DROP/DELETE/UPDATE 등 데이터를 파괴·변경하는 행위는 절대 하지 마라. "
-                     "읽기 전용으로 취약 여부만 '증명'할 수 있는 최소한의 입력만 사용한다.")
+
+    # 순회 범위
+    if options.get("scope_mode") == "특정 구역 집중" and options.get("scope_focus", "").strip():
+        rules.append(f"점검 범위: 특히 다음 구역에 집중하되 입력 포인트는 스스로 찾아라 — "
+                     f"{options['scope_focus'].strip()}")
+    else:
+        rules.append("점검 범위: 대상 사이트의 접근 가능한 페이지를 스스로 순회하며, "
+                     "발견되는 모든 입력 포인트에서 이 항목을 점검하라.")
+
+    # 진단 수준(공격 강도)
+    rules.append(_INTENSITY.get(options.get("intensity", "표준"), _INTENSITY["표준"]))
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 어떤 도메인·호스트에도 요청하지 마라.")
     rules += [

@@ -34,8 +34,10 @@ def init_state():
     ss.setdefault("host", "54.116.236.139")
     ss.setdefault("selected", ITEMS[0]["code"])
     ss.setdefault("max_rounds", 25)
-    ss.setdefault("safe_destructive", True)
     ss.setdefault("safe_scope", True)
+    ss.setdefault("intensity", "표준")           # 안전 | 표준 | 공세적
+    ss.setdefault("scope_mode", "전체 자동 순회")  # 전체 자동 순회 | 특정 구역 집중
+    ss.setdefault("scope_focus", "")             # 특정 구역 집중 시 자유 설명
     ss.setdefault("running", False)
     ss.setdefault("messages", [])          # 채팅
     ss.setdefault("steps", [])             # 라이브 스텝 로그
@@ -84,6 +86,23 @@ def sync_active_scan():
 sync_active_scan()
 
 
+# 진단 대상 프리셋 (사용자/관리자 사이트)
+TARGETS = {"사용자 사이트": "54.116.236.139",
+           "관리자 사이트": "3.37.85.177",
+           "직접 입력": None}
+
+
+def scan_options() -> dict:
+    """현재 UI 설정을 에이전트 옵션 dict 로 만든다. 버튼·채팅 양쪽이 공유한다."""
+    return {
+        "intensity": ss.intensity,          # 안전 | 표준 | 공세적
+        "scope_mode": ss.scope_mode,        # 전체 자동 순회 | 특정 구역 집중
+        "scope_focus": ss.scope_focus,
+        "block_destructive": ss.intensity != "공세적",  # 공세적일 때만 파괴적 행위 허용
+        "block_out_of_scope": ss.safe_scope,
+    }
+
+
 # ── 진단 실행(스텁 호출) ──────────────────────────────────
 def run_scan(code: str):
     """agent_runner 를 호출해 결과를 상태에 반영. 실제 진단은 agent_runner 책임."""
@@ -92,8 +111,7 @@ def run_scan(code: str):
         target=ss.host,
         item_code=code,
         max_rounds=ss.max_rounds,
-        options={"block_destructive": ss.safe_destructive,
-                 "block_out_of_scope": ss.safe_scope},
+        options=scan_options(),
     )
     ss.steps = outcome["steps"]
     ss.burp_count += outcome["burp_requests"]
@@ -240,9 +258,16 @@ with ctrl:
         st.markdown(theme.panel_label("제어 · 명령"), unsafe_allow_html=True)
         ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
                           index=0 if ss.env == "조치 전" else 1, horizontal=True)
-        ss.host = st.text_input("대상 호스트", ss.host)
-        st.markdown(f"<div style='font-size:12px; color:{theme.GOOD}; margin:2px 0 10px;'>"
-                    f"● 취약점 계정 로그인됨</div>", unsafe_allow_html=True)
+
+        # 진단 대상 — 프리셋(사용자/관리자) 또는 직접 입력
+        tnames = list(TARGETS)
+        cur = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
+        tsel = st.radio("진단 대상", tnames, index=tnames.index(cur), horizontal=True)
+        if TARGETS[tsel] is None:
+            ss.host = st.text_input("호스트 직접 입력", ss.host)
+        else:
+            ss.host = TARGETS[tsel]
+            st.caption(f"대상: http://{ss.host}/")
 
         labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
         sel_idx = next((i for i, it in enumerate(ITEMS)
@@ -250,8 +275,26 @@ with ctrl:
         choice = st.selectbox("진단 항목 (주통기)", labels, index=sel_idx)
         ss.selected = ITEMS[labels.index(choice)]["code"]
 
-        ss.max_rounds = st.slider("max rounds", 5, 60, ss.max_rounds)
-        ss.safe_destructive = st.checkbox("파괴적 행위 차단 (DROP/DELETE)", ss.safe_destructive)
+        # 진단 수준 (공격 강도)
+        lvls = ["안전", "표준", "공세적"]
+        ss.intensity = st.selectbox("진단 수준 (공격 강도)", lvls,
+                                    index=lvls.index(ss.intensity))
+        st.caption({"안전": "비파괴 탐지만 — 징후만 관찰",
+                    "표준": "일반 페이로드로 취약 증명 (파괴 X)",
+                    "공세적": "⚠ 웹쉘·적극 익스플로잇까지 (허가 대상만)"}[ss.intensity])
+
+        # 순회 범위
+        modes = ["전체 자동 순회", "특정 구역 집중"]
+        ss.scope_mode = st.radio("순회 범위", modes,
+                                 index=modes.index(ss.scope_mode))
+        if ss.scope_mode == "특정 구역 집중":
+            ss.scope_focus = st.text_input("집중할 구역 (자유 설명)", ss.scope_focus,
+                                           placeholder="예: 로그인/검색 페이지 위주")
+        else:
+            ss.scope_focus = ""
+            st.caption("사이트 전체 페이지·입력 포인트를 에이전트가 자율 순회")
+
+        ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 60, ss.max_rounds)
         ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
 
         b1, b2 = st.columns([3, 1])
@@ -262,9 +305,7 @@ with ctrl:
             ss.active_scan = sid
             threading.Thread(
                 target=agent_runner.run_scan_live,
-                args=(sid, ss.host, ss.selected, ss.max_rounds,
-                      {"block_destructive": ss.safe_destructive,
-                       "block_out_of_scope": ss.safe_scope}),
+                args=(sid, ss.host, ss.selected, ss.max_rounds, scan_options()),
                 daemon=True,
             ).start()
             st.rerun()
