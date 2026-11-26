@@ -349,34 +349,40 @@ def handle_command(text: str) -> str:
 
 
 # ── 상단 바 ──────────────────────────────────────────────
-top = st.columns([2.2, 1.3, 1])
-with top[0]:
-    st.markdown(
-        f"<div style='display:flex; align-items:center; gap:10px;'>"
-        f"<span style='font-size:19px; font-weight:600; color:{theme.INK};'>"
-        f"JM컬렉션 웹 취약점 AI 자율진단 콘솔</span></div>",
-        unsafe_allow_html=True)
-with top[1]:
-    # 페이지 네비 (진단 콘솔 / 결과)
-    nav = st.segmented_control("페이지", ["진단", "결과"],
-                               default=ss.page, label_visibility="collapsed")
-    if nav and nav != ss.page:
-        ss.page = nav
-        st.rerun()
-with top[2]:
-    # 실제 설정 상태 표시 (Burp 경유 여부)
-    pills = []
-    if ss.use_burp and ss.chrome_mode == "launch":
-        pills.append("<span class='pill'>Burp 경유</span>")
-    st.markdown(
-        f"<div style='text-align:right; padding-top:6px;'>"
-        f"{'&nbsp;'.join(pills)}</div>",
-        unsafe_allow_html=True)
-st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER}; margin:10px 0 16px;'>",
+def render_header():
+    """상단 바: 제목 · 페이지 네비 · 진단설정/모델 팝오버(항상 보임) · 상태."""
+    top = st.columns([2.0, 1.0, 0.95, 0.95, 0.8])
+    with top[0]:
+        st.markdown(
+            f"<div style='display:flex; align-items:center; gap:10px;'>"
+            f"<span style='font-size:19px; font-weight:600; color:{theme.INK};'>"
+            f"JM컬렉션 웹 취약점 AI 자율진단 콘솔</span></div>",
             unsafe_allow_html=True)
+    with top[1]:
+        nav = st.segmented_control("페이지", ["진단", "결과"],
+                                   default=ss.page, label_visibility="collapsed")
+        if nav and nav != ss.page:
+            ss.page = nav
+            st.rerun()
+    with top[2]:
+        with st.popover("⚙ 진단 설정", use_container_width=True):
+            render_control()
+    with top[3]:
+        with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
+                        use_container_width=True):
+            render_settings()
+    with top[4]:
+        vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
+        burp = ("<span class='pill'>Burp</span> " if ss.use_burp else "")
+        st.markdown(
+            f"<div style='text-align:right; padding-top:6px; font-size:12px;"
+            f" color:{theme.MUTE};'>{burp}등급 "
+            f"<b style='color:{theme.INK};'>{compute_grade(ss.results)}</b> · 취약 "
+            f"{vuln}</div>", unsafe_allow_html=True)
+    st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
+                f" margin:8px 0 16px;'>", unsafe_allow_html=True)
 
 
-# ── 3분할 ────────────────────────────────────────────────
 def render_control():
     with st.container(border=True):
         st.markdown(theme.panel_label("제어 · 명령"), unsafe_allow_html=True)
@@ -546,28 +552,12 @@ def render_results_page():
 
 
 def render_chat():
-    with st.container(border=True):
-        st.markdown(theme.panel_label("명령 · 제어"), unsafe_allow_html=True)
-        for m in ss.messages[-8:]:
-            with st.chat_message(m["role"]):
-                st.markdown(m["content"])
-        # 하단 바: 진단 설정 / 모델 팝오버 + 상태 (채팅 입력창 바로 위)
-        bar = st.columns([1.1, 1, 1.5])
-        with bar[0]:
-            with st.popover("⚙ 진단 설정", use_container_width=True):
-                render_control()
-        with bar[1]:
-            with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
-                            use_container_width=True):
-                render_settings()
-        with bar[2]:
-            done = len(ss.results)
-            vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
-            st.markdown(
-                f"<div style='text-align:right; color:{theme.MUTE}; font-size:12px;"
-                f" padding-top:7px;'>등급 <b style='color:{theme.INK};'>"
-                f"{compute_grade(ss.results)}</b> · 취약 {vuln} · 진행 "
-                f"{done}/{len(ITEMS)}</div>", unsafe_allow_html=True)
+    if ss.messages:
+        with st.container(border=True):
+            st.markdown(theme.panel_label("명령 채팅"), unsafe_allow_html=True)
+            for m in ss.messages[-8:]:
+                with st.chat_message(m["role"]):
+                    st.markdown(m["content"])
 
     submitted = st.chat_input(
         "sql 인젝션 결과 자세히 알려줘",
@@ -590,10 +580,11 @@ def render_chat():
 
 
 # ── 페이지 라우팅 ────────────────────────────────────────
+render_header()
 if ss.page == "결과":
     render_results_page()
 else:
-    # 위: 라이브 뷰(전체 폭) / 아래: 명령·제어 통합 바
+    # 위: 라이브 뷰(전체 폭) / 아래: 채팅 입력. 제어·모델은 헤더 팝오버.
     render_live()
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     render_chat()
