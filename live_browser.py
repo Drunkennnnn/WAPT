@@ -75,15 +75,32 @@ def ws_from_cdp(cdp_url: str, timeout: float = 10) -> str | None:
 class CDPLive:
     """CDP 로 붙어 스크린샷을 찍고 알림창을 자동 확인한다. 자체 스레드/루프에서 돈다."""
 
-    def __init__(self, ws_url: str, scan_id: str, interval: float = 1.0):
+    def __init__(self, ws_url: str, scan_id: str, interval: float = 1.0,
+                 prefer_host: str = ""):
         self.ws_url = ws_url
         self.scan_id = scan_id
         self.interval = interval
+        self.prefer_host = prefer_host
         self._id = 0
         self._pending: dict[int, asyncio.Future] = {}
         self._sessions: list[str] = []
+        self._urls: dict[str, str] = {}   # sessionId -> 현재 URL
         self._stop = False
         self.ws = None
+
+    def _pick_session(self) -> str | None:
+        """스크린샷 찍을 세션 선택 — 대상 호스트 > http 페이지 > 최근 세션."""
+        if not self._sessions:
+            return None
+        http = [s for s in self._sessions
+                if (self._urls.get(s, "")).startswith(("http://", "https://"))]
+        if self.prefer_host:
+            for s in http:
+                if self.prefer_host in self._urls.get(s, ""):
+                    return s
+        if http:
+            return http[-1]
+        return self._sessions[-1]
 
     # ── public ──
     def run_forever(self):
@@ -151,11 +168,18 @@ class CDPLive:
                 sid = m["params"]["sessionId"]
                 if ti.get("type") == "page":
                     self._sessions.append(sid)
+                    self._urls[sid] = ti.get("url", "")
                     await self._send_nowait(sid, "Page.enable")
             elif method == "Target.detachedFromTarget":
                 sid = m["params"].get("sessionId")
                 if sid in self._sessions:
                     self._sessions.remove(sid)
+                self._urls.pop(sid, None)
+            elif method == "Page.frameNavigated":
+                # 메인 프레임 이동 → 그 세션의 현재 URL 갱신
+                frame = m.get("params", {}).get("frame", {})
+                if sess and not frame.get("parentId"):
+                    self._urls[sess] = frame.get("url", self._urls.get(sess, ""))
             elif method == "Page.javascriptDialogOpening":
                 # 알림창 자동 확인
                 await self._send_nowait(sess, "Page.handleJavaScriptDialog",
@@ -164,12 +188,15 @@ class CDPLive:
 
     async def _shoot(self):
         import scan_store
-        if not self._sessions:
+        sid = self._pick_session()
+        if not sid:
             return
-        sid = self._sessions[-1]   # 가장 최근에 열린 탭
         try:
+            # 배경 탭은 렌더가 멈출 수 있어 전면화 후 캡처
+            await self._send_nowait(sid, "Page.bringToFront")
             r = await self._request(sid, "Page.captureScreenshot",
-                                    {"format": "jpeg", "quality": 45})
+                                    {"format": "jpeg", "quality": 45,
+                                     "captureBeyondViewport": False})
             data = r.get("data")
             if data:
                 scan_store.set_shot(self.scan_id, "data:image/jpeg;base64," + data)
