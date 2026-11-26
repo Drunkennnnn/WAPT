@@ -55,6 +55,7 @@ def init_state():
     ss.setdefault("burp_count", 0)
     ss.setdefault("results", {})           # {code: {verdict, endpoint, evidence, remediation}}
     ss.setdefault("current_action", "대기 중")
+    ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
     ss.setdefault("crawled_urls", [])        # 크롤러가 수집한 점검 대상 URL
@@ -97,10 +98,12 @@ def sync_active_scan():
         ss.burp_count += o["burp_requests"]
         ss.current_action = o["action"]
         ss.results[snap["code"]] = o["result"]
+        ss.last_error = None
     else:
         if snap["steps"]:
             ss.steps = snap["steps"]
-        ss.current_action = f"[{snap['code']}] 오류: {snap['error']}"
+        ss.current_action = f"[{snap['code']}] 오류"
+        ss.last_error = snap["error"]
     scan_store.clear(ss.active_scan)
     ss.active_scan = None
     ss.running = False
@@ -604,6 +607,12 @@ def render_chat():
 
 # ── 페이지 라우팅 ────────────────────────────────────────
 render_header()
+if ss.last_error and not ss.active_scan:
+    with st.container():
+        st.error(f"진단 오류: {ss.last_error}")
+        if st.button("오류 닫기"):
+            ss.last_error = None
+            st.rerun()
 if ss.page == "결과":
     render_results_page()
 else:
