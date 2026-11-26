@@ -25,10 +25,17 @@ _SKIP_EXT = (".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
              ".woff", ".woff2", ".ttf", ".pdf", ".zip", ".mp4", ".webp")
 
 
+# onclick / JS 문자열 속 엔드포인트(location.href='/xxx.do' 등)도 잡는다
+_ENDPOINT_RE = re.compile(
+    r"""["'(](/?[A-Za-z0-9_][A-Za-z0-9_\-./]*?\.(?:do|jsp|php|action|nhn)"""
+    r"""(?:\?[^"'<>)\s]*)?)["')]""", re.I)
+
+
 def _extract_links(html: str, base_url: str, host: str) -> list[str]:
-    out = []
-    for raw in _HREF.findall(html or ""):
-        if raw.startswith(("mailto:", "tel:", "javascript:", "data:")):
+    out, seen = [], set()
+    raws = _HREF.findall(html or "") + _ENDPOINT_RE.findall(html or "")
+    for raw in raws:
+        if not raw or raw.startswith(("mailto:", "tel:", "javascript:", "data:", "#")):
             continue
         u = urljoin(base_url, raw)
         p = urlparse(u)
@@ -36,7 +43,10 @@ def _extract_links(html: str, base_url: str, host: str) -> list[str]:
             continue
         if p.path.lower().endswith(_SKIP_EXT):
             continue
-        out.append(p._replace(fragment="").geturl())
+        clean = p._replace(fragment="").geturl()
+        if clean not in seen:
+            seen.add(clean)
+            out.append(clean)
     return out
 
 
@@ -117,11 +127,11 @@ def _auto_login(sess, login_url, uid, pw, proxies, timeout):
 
 def crawl(base_url: str, max_pages: int = 40, max_depth: int = 2,
           proxy: str | None = None, timeout: float = 6,
-          login: dict | None = None) -> list[str]:
+          login: dict | None = None, report: dict | None = None) -> list[str]:
     """base_url 에서 시작해 같은 호스트 페이지 URL 을 최대 max_pages 개 모은다.
 
     login={'id','pw','url'} 을 주면 먼저 로그인한 뒤, 로그인 후 랜딩 페이지부터도
-    크롤한다(로그인 뒤 페이지까지 수집).
+    크롤한다(로그인 뒤 페이지까지 수집). report dict 를 주면 로그인 결과를 채운다.
     """
     if "://" not in base_url:
         base_url = "http://" + base_url
@@ -137,10 +147,16 @@ def crawl(base_url: str, max_pages: int = 40, max_depth: int = 2,
         lu = (login.get("url") or "").strip() or base_url
         if not lu.startswith("http"):
             lu = urljoin(base_url, lu)
-        ok, _note, landing = _auto_login(sess, lu, login["id"], login["pw"],
-                                         proxies, timeout)
+        ok, note, landing = _auto_login(sess, lu, login["id"], login["pw"],
+                                        proxies, timeout)
+        # 랜딩이 다시 로그인 폼이면 로그인 실패로 본다
+        looks_login = bool(landing and re.search(r"login", landing, re.I))
+        if report is not None:
+            report.update({"attempted": True, "sent": ok, "landing": landing,
+                           "note": note, "likely_success": ok and not looks_login})
         if ok and landing and urlparse(landing).hostname == host:
             queue.insert(0, (landing, 0))
+        max_depth = max(max_depth, 3)   # 로그인 뒤엔 메뉴가 깊어서 깊이 ↑
 
     while queue and len(found) < max_pages:
         url, depth = queue.pop(0)
