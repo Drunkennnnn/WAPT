@@ -43,6 +43,53 @@ def start_scan(target: str, item_code: str, max_rounds: int, options: dict) -> d
     return _real_scan(target, item_code, max_rounds, options)
 
 
+# ── 라이브 스텝 스트리밍 (백그라운드 스레드에서 호출) ─────────
+import logging  # noqa: E402  (라이브 러너에서만 쓰는 지역적 의존)
+
+
+class _StoreLogHandler(logging.Handler):
+    """browser-use 가 매 스텝 찍는 INFO 로그를 공유 store 로 흘린다.
+
+    browser-use 1.x 의 라이브 방식: 'browser_use' 로거에 핸들러를 달면
+    각 스텝이 한 줄씩 들어온다(소스 _LIVE 설명). 그걸 파싱해 scan_store 에 넣는다.
+    """
+
+    def __init__(self, scan_id: str):
+        super().__init__(logging.INFO)
+        self.scan_id = scan_id
+
+    def emit(self, record):
+        try:
+            import scan_store
+            msg = record.getMessage().strip()
+            name = record.name
+            if name.startswith("browser_use.agent.loop") and msg.lower().startswith("step "):
+                scan_store.add_step(self.scan_id, "act", msg[:300])
+            elif name.startswith("browser_use.agent.service") and "completed" in msg:
+                scan_store.add_step(self.scan_id, "obs", msg[:200])
+        except Exception:
+            pass   # 로깅 핸들러는 어떤 경우에도 예외를 올려선 안 됨
+
+
+def run_scan_live(scan_id: str, target: str, item_code: str,
+                  max_rounds: int, options: dict) -> None:
+    """start_scan 을 돌리며 진행 스텝을 scan_store 로 스트리밍한다.
+
+    백그라운드(데몬) 스레드에서 호출한다. st.* 는 절대 건드리지 않는다.
+    """
+    import scan_store
+    handler = _StoreLogHandler(scan_id)
+    bu_logger = logging.getLogger("browser_use")
+    bu_logger.addHandler(handler)
+    try:
+        outcome = start_scan(target, item_code, max_rounds, options)
+        scan_store.set_done(scan_id, outcome)
+    except Exception as e:
+        scan_store.set_error(scan_id, f"{type(e).__name__}: {e}")
+    finally:
+        bu_logger.removeHandler(handler)
+
+
 def _demo_outcome(target: str, code: str) -> dict:
     # UI 시연용 더미. 실제 진단 결과가 아니다.
     steps = [
