@@ -56,8 +56,13 @@ def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
 
 def wait_ws(port: int, timeout: float = 25) -> str | None:
     """CDP 가 열릴 때까지 기다렸다가 브라우저 websocket URL 을 돌려준다."""
+    return ws_from_cdp(f"http://127.0.0.1:{port}", timeout)
+
+
+def ws_from_cdp(cdp_url: str, timeout: float = 10) -> str | None:
+    """이미 떠 있는 크롬의 CDP http 주소에서 브라우저 websocket URL 을 얻는다."""
     end = time.time() + timeout
-    url = f"http://127.0.0.1:{port}/json/version"
+    url = cdp_url.rstrip("/") + "/json/version"
     while time.time() < end:
         try:
             data = json.loads(urllib.request.urlopen(url, timeout=1).read())
