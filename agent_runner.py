@@ -178,7 +178,49 @@ def _real_scan(target: str, item_code: str, max_rounds: int, options: dict) -> d
     대상에만 돌릴 것 — options 의 안전수칙이 프롬프트로 주입된다.
     """
     require_api_key()  # 키 없으면 여기서 바로 명확한 에러
+    _preflight_llm()   # 모델/키가 실제로 호출 가능한지 먼저 검증(틀리면 명확한 에러)
     return asyncio.run(_run_agent(target, item_code, max_rounds, options))
+
+
+def _preflight_llm() -> None:
+    """스캔 시작 전에 LLM 을 1토큰으로 찔러 모델명·키가 유효한지 검증한다.
+
+    왜: 잘못된 모델명(예: 존재하지 않는 슬러그)이면 browser-use 가 LLM 오류를 안으로
+    삼켜, 크롬만 잠깐 떴다가 '스텝 0'으로 조용히 끝난다(에러 배너도 안 뜸). 여기서 미리
+    HTTP 오류를 잡아 RuntimeError 로 올리면 대시보드가 그 사유를 빨간 배너로 보여준다.
+    """
+    import json
+    import urllib.error
+    import urllib.request
+
+    s = get_settings()
+    url = s.openrouter_base_url.rstrip("/") + "/chat/completions"
+    body = json.dumps({"model": s.llm_model,
+                       "messages": [{"role": "user", "content": "ping"}],
+                       "max_tokens": 1}).encode()
+    req = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"Authorization": f"Bearer {s.openrouter_api_key}",
+                 "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read() or b"{}")
+        if isinstance(data, dict) and data.get("error"):
+            msg = data["error"].get("message") if isinstance(data["error"], dict) else data["error"]
+            raise RuntimeError(f"모델 '{s.llm_model}' 응답 오류: {msg}")
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = json.loads(e.read() or b"{}").get("error", {}).get("message", "")
+        except Exception:
+            pass
+        raise RuntimeError(
+            f"모델 '{s.llm_model}' 호출 실패 (HTTP {e.code}): {detail or e.reason}. "
+            "모델 토글에서 올바른 OpenRouter 슬러그를 고르세요 "
+            "(예: google/gemini-2.5-flash)."
+        ) from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"OpenRouter 연결 실패: {e.reason}") from None
 
 
 async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict) -> dict:

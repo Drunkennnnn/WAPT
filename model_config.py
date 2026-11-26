@@ -15,7 +15,7 @@ CURATED = [
     "google/gemini-2.5-flash",     # 추천 기본값: 빠름(최단 실측)+vision+추론 강함, 폼 탐색 정확.
     "openai/gpt-4.1-mini",         # 빠르고 준수. gemini 대안.
     "openai/gpt-4o-mini",          # 더 저렴하나 탐색이 얕음.
-    "anthropic/claude-3.5-sonnet", # 공격 추론 깊이 우선(느리고 비쌈).
+    "anthropic/claude-sonnet-4.5", # 공격 추론 깊이 우선(느리고 비쌈). claude-3.5 는 OpenRouter 은퇴.
     "openai/gpt-4.1",              # 최대 깊이(가장 느리고 비쌈).
     "deepseek/deepseek-chat",      # browser-use 코드모드를 못 몰아 2스텝에 멈춤(비권장).
 ]
