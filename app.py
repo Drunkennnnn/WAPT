@@ -56,6 +56,7 @@ def init_state():
     ss.setdefault("current_action", "대기 중")
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
+    ss.setdefault("crawled_urls", [])        # 크롤러가 수집한 점검 대상 URL
     ss.setdefault("login_id", "")            # 대상 사이트 로그인 계정 (세션 보관)
     ss.setdefault("login_pw", "")
     ss.setdefault("login_url", "")
@@ -169,6 +170,7 @@ def scan_options() -> dict:
         "block_destructive": ss.intensity != "공세적",  # 공세적일 때만 파괴적 행위 허용
         "block_out_of_scope": ss.safe_scope,
         "login_id": ss.login_id, "login_pw": ss.login_pw, "login_url": ss.login_url,
+        "crawled_urls": ss.crawled_urls,
         "chrome_mode": ss.chrome_mode,
         "attach_cdp": ss.attach_cdp,
         "use_burp": ss.use_burp,
@@ -423,6 +425,21 @@ def render_control():
         else:
             ss.scope_focus = ""
             st.caption("사이트 전체 페이지·입력 포인트를 에이전트가 자율 순회")
+
+        # 사이트 크롤 — URL 을 미리 모아 에이전트가 그 페이지들을 우선 점검
+        if st.button("🕸 사이트 크롤 (URL 수집)", use_container_width=True):
+            import crawler
+            proxy = config.get_settings().burp_proxy if ss.use_burp else None
+            with st.spinner("크롤 중…"):
+                ss.crawled_urls = crawler.crawl(f"http://{ss.host}/",
+                                                max_pages=40, proxy=proxy)
+            st.success(f"{len(ss.crawled_urls)}개 페이지 수집")
+        if ss.crawled_urls:
+            with st.expander(f"수집 페이지 {len(ss.crawled_urls)}개"):
+                st.caption("  \n".join(ss.crawled_urls[:60]))
+            if st.button("수집 목록 비우기", use_container_width=True):
+                ss.crawled_urls = []
+                st.rerun()
 
         ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500, ss.max_rounds,
                                    step=5)

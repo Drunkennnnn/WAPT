@@ -259,6 +259,17 @@ _PERSIST_RULE = (
 )
 
 
+def _crawl_rule(options: dict) -> str | None:
+    """크롤러가 수집한 URL 이 있으면 '이 페이지들을 우선 점검'하라는 지시를 만든다."""
+    urls = options.get("crawled_urls") or []
+    if not urls:
+        return None
+    listed = "\n".join(f"  - {u}" for u in urls[:30])
+    more = f" (외 {len(urls) - 30}개 더)" if len(urls) > 30 else ""
+    return ("점검 대상 페이지(크롤로 미리 수집함){m} — 이 페이지들을 우선 돌며 "
+            "각 입력 포인트를 점검하라:\n{l}").format(m=more, l=listed)
+
+
 def _login_rule(target: str, options: dict) -> str | None:
     """로그인 계정이 주어지면 '먼저 로그인하라'는 지시를 만든다."""
     uid = (options.get("login_id") or "").strip()
@@ -283,6 +294,9 @@ def _build_free_task(target: str, task_text: str, options: dict) -> str:
     login = _login_rule(target, options)
     if login:
         rules.insert(3, login)
+    crawl = _crawl_rule(options)
+    if crawl:
+        rules.append(crawl)
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 도메인·호스트엔 요청하지 마라.")
     rules.append(_PERSIST_RULE)
@@ -314,6 +328,9 @@ def _build_task(target: str, code: str, options: dict) -> str:
     login = _login_rule(target, options)
     if login:
         rules.append(login)
+    crawl = _crawl_rule(options)
+    if crawl:
+        rules.append(crawl)
     if item:
         rules.append(_item_briefing(item))
 
