@@ -13,7 +13,6 @@ import time
 import uuid
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 import theme
 import agent_runner
@@ -502,56 +501,57 @@ def render_control():
                   help="진행 중 점검은 크롬 창을 닫거나 터미널에서 멈춰라")
 
 
-# 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 screencast 프레임을 캔버스에 그림
-_VIDEO_TMPL = """
-<div style="width:100%;height:470px;background:#000;border-radius:10px;overflow:hidden;
-     display:flex;align-items:center;justify-content:center;">
-  <img id="v" style="width:100%;height:100%;object-fit:contain;"/></div>
-<div id="s" style="font:11px -apple-system,sans-serif;color:#9a8f80;margin-top:6px;">영상 연결 중…</div>
+# 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 captureScreenshot 을 빠르게 폴링
+# (screencast 는 배경 탭에서 흰 프레임이 와서, 배경도 잡히는 captureScreenshot 사용)
+_VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000;font:11px -apple-system,sans-serif}
+#v{width:100%;height:470px;object-fit:contain;background:#000}
+#s{color:#9a8f80;padding:6px 2px}</style></head><body>
+<img id="v"/><div id="s">영상 연결 중…</div>
 <script>
 (function(){
   var WS="__WS__", HOST="__HOST__";
   var img=document.getElementById('v'), st=document.getElementById('s');
-  var ws, idc=0, urls={}, casting={};
-  function send(sess,method,params){var m={id:++idc,method:method,params:params||{}};
-    if(sess)m.sessionId=sess; try{ws.send(JSON.stringify(m));}catch(e){}}
+  var ws, idc=0, urls={}, pend={}, timer=null;
+  function send(sess,method,params){var id=++idc;var m={id:id,method:method,params:params||{}};
+    if(sess)m.sessionId=sess; ws.send(JSON.stringify(m)); return id;}
+  function req(sess,method,params){return new Promise(function(res){var id=send(sess,method,params);
+    pend[id]=res; setTimeout(function(){if(pend[id]){delete pend[id];res(null);}},4000);});}
   function preferred(){var k=Object.keys(urls);
-    for(var i=0;i<k.length;i++){if(HOST&&(urls[k[i]]||'').indexOf(HOST)>=0)return k[i];}
+    for(var i=k.length-1;i>=0;i--){if(HOST&&(urls[k[i]]||'').indexOf(HOST)>=0)return k[i];}
     return k.length?k[k.length-1]:null;}
+  async function shoot(){ if(!ws||ws.readyState!==1)return; var sid=preferred(); if(!sid)return;
+    try{var r=await req(sid,'Page.captureScreenshot',{format:'jpeg',quality:55});
+      if(r&&r.data){img.src='data:image/jpeg;base64,'+r.data; st.textContent='실시간 영상';}}catch(e){} }
   function start(){
     ws=new WebSocket(WS);
-    ws.onopen=function(){st.textContent='실시간 영상 연결됨';
-      send(null,'Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:false,flatten:true});};
-    ws.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}
-      if(m.method==='Target.attachedToTarget'){var ti=m.params.targetInfo,sid=m.params.sessionId;
-        if(ti.type==='page'){urls[sid]=ti.url||'';send(sid,'Page.enable');
-          if(!casting[sid]){casting[sid]=1;
-            send(sid,'Page.startScreencast',{format:'jpeg',quality:60,everyNthFrame:1});}}}
-      else if(m.method==='Target.detachedFromTarget'){var s=m.params.sessionId;
-        delete urls[s];delete casting[s];}
-      else if(m.method==='Page.frameNavigated'){var f=m.params.frame;
-        if(f&&!f.parentId&&m.sessionId)urls[m.sessionId]=f.url;}
-      else if(m.method==='Page.screencastFrame'){
-        send(m.sessionId,'Page.ackScreencastFrame',{sessionId:m.params.sessionId});
-        var pref=preferred(); if(pref&&m.sessionId!==pref)return;
-        img.src='data:image/jpeg;base64,'+m.params.data;}
+    ws.onopen=function(){ st.textContent='연결됨 — 화면 수신 중…';
+      send(null,'Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:false,flatten:true});
+      if(timer)clearInterval(timer); timer=setInterval(shoot,350); };
+    ws.onmessage=function(e){ var m;try{m=JSON.parse(e.data);}catch(x){return;}
+      if(m.id&&pend[m.id]){ pend[m.id](m.result||{}); delete pend[m.id]; return; }
+      if(m.method==='Target.attachedToTarget'){ var ti=m.params.targetInfo,sid=m.params.sessionId;
+        if(ti.type==='page'){urls[sid]=ti.url||''; send(sid,'Page.enable');} }
+      else if(m.method==='Target.detachedFromTarget'){ delete urls[m.params.sessionId]; }
+      else if(m.method==='Page.frameNavigated'){ var f=m.params.frame;
+        if(f&&!f.parentId&&m.sessionId)urls[m.sessionId]=f.url; }
     };
-    ws.onclose=function(){st.textContent='재연결 중…';setTimeout(start,1000);};
-    ws.onerror=function(){try{ws.close();}catch(e){}};
+    ws.onclose=function(){ st.textContent='재연결 중…'; if(timer)clearInterval(timer); setTimeout(start,1000); };
+    ws.onerror=function(){ try{ws.close();}catch(e){} };
   }
   start();
 })();
-</script>
-"""
+</script></body></html>"""
 
 
 def render_live():
     with st.container(border=True):
         st.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
         if ss.active_scan and ss.live_cdp_ws:
-            # 실시간 영상(screencast)
+            # 실시간 영상 — HTML 을 data URL 로 st.iframe 에 embed
             html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
-            components.html(html, height=505)
+            src = "data:text/html;base64," + base64.b64encode(html.encode()).decode()
+            st.iframe(src, height=505)
         elif ss.live_shot:
             # 실제 크롬 스크린샷을 16:9 박스에 표시 (뷰포트도 1280x720 로 고정됨 → 여백 없음)
             st.markdown(
