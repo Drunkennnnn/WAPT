@@ -1,4 +1,5 @@
 streamlit>=1.40
+python-dotenv>=1.0     # .env 에서 OPENROUTER_API_KEY 등 로드 (config.py)
 
 # ── 실제 에이전트 연결 시 추가 (agent_runner._real_scan) ──
 # browser-use         # 헤드풀 크롬을 LLM이 모는 에이전트 루프
