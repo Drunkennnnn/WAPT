@@ -20,6 +20,7 @@ import chat_agent
 import scan_store
 import config
 import model_config
+import crawler
 from jutonggi import load_items
 
 st.set_page_config(page_title="JM컬렉션 AI 자율진단 콘솔", layout="wide")
@@ -437,7 +438,6 @@ def render_control():
         _has_login = bool(ss.login_id and ss.login_pw)
         _crawl_label = "🕸 사이트 크롤 (로그인 후)" if _has_login else "🕸 사이트 크롤 (URL 수집)"
         if st.button(_crawl_label, use_container_width=True):
-            import crawler
             proxy = config.get_settings().burp_proxy if ss.use_burp else None
             login = ({"id": ss.login_id, "pw": ss.login_pw, "url": ss.login_url}
                      if _has_login else None)
