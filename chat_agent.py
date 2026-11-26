@@ -25,6 +25,23 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "run_task",
+            "description": "주통기 정형 점검이 아닌, 브라우저에서 할 임의 작업을 에이전트에게 "
+                           "시킨다. 로그인, 특정 페이로드 시도, 페이지 탐색, 스크린샷 등 자유 지시. "
+                           "백그라운드로 실행되고 라이브 뷰에 화면이 뜬다.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string",
+                             "description": "수행할 작업을 자연어로 구체적으로"},
+                },
+                "required": ["task"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "start_scan",
             "description": "주통기 항목을 점검(진단) 실행한다. 여러 항목을 한 번에 줄 수 있다. "
                            "결과(판단/근거)를 돌려준다.",
@@ -101,6 +118,10 @@ def _system_prompt(items: list[dict], settings: dict | None = None) -> str:
         "- 사용자가 항목을 이름·별명·영문·오타로 말해도 아래 카탈로그에서 맞는 코드를 찾아라.\n"
         "- 점검 요청이 분명하면 되묻지 말고 바로 start_scan 을 호출한다. "
         "애매하면 후보를 제시하고 확인을 받는다.\n"
+        "- 주통기 21개 항목의 정형 점검이면 start_scan, 그 외 브라우저에서 할 자유 작업"
+        "(로그인/페이지 탐색/임의 공격 시도/스크린샷 등)은 run_task 를 호출한다. "
+        "run_task 는 백그라운드로 돌고 화면은 라이브 뷰에 뜨니, 호출 후 '시작했으니 "
+        "라이브 뷰에서 보라'고 안내한다.\n"
         "- 진행 상황·결과 질문은 get_status 로 실제 값을 확인한 뒤 답한다. 결과를 지어내지 마라.\n"
         "- start_scan 결과의 demo 가 true 이면 더미 결과이니 '데모'임을 한 번 알린다. "
         "demo 가 false 이면 실제 진단 결과이므로 절대 데모라고 말하지 마라.\n"
