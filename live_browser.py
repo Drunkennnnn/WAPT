@@ -1,0 +1,165 @@
+"""
+콘솔이 직접 띄우는 크롬 + CDP 제어.
+
+왜: browser-use 로컬 모드는 랜덤 포트로 자기 크롬을 띄워서, 우리가 화면을
+가져오거나 알림창을 다룰 수 없다. 대신 우리가 '알려진 포트'로 크롬을 띄우고
+browser-use 를 cdp_url 로 붙이면:
+  - 실시간 스크린샷을 라이브 뷰에 뿌릴 수 있고(1초 주기)
+  - JS 알림창(alert/confirm)을 자동 확인(accept)하고
+  - 신선한 프로필이라 'HTTPS 안전연결' 경고도 안 뜬다.
+
+대상에 요청을 보내는 주체는 여전히 browser-use 에이전트다. 이 모듈은 화면·대화상자만 다룬다.
+"""
+import asyncio
+import json
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from browser_use.browser.local import find_binary
+
+# 신선한 프로필 + http 대상 바로 접속(안전연결 경고 억제) + 팝업 허용
+_EXTRA_FLAGS = [
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-popup-blocking",
+    "--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable",
+]
+
+
+def free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def launch_chrome(port: int) -> subprocess.Popen:
+    """원격 디버깅 포트를 연 크롬을 띄운다(신선한 프로필, 헤드풀)."""
+    exe = find_binary()
+    udd = Path(tempfile.gettempdir()) / f"scan-chrome-{port}"
+    args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={udd}",
+            *_EXTRA_FLAGS, "about:blank"]
+    return subprocess.Popen(args)
+
+
+def wait_ws(port: int, timeout: float = 25) -> str | None:
+    """CDP 가 열릴 때까지 기다렸다가 브라우저 websocket URL 을 돌려준다."""
+    end = time.time() + timeout
+    url = f"http://127.0.0.1:{port}/json/version"
+    while time.time() < end:
+        try:
+            data = json.loads(urllib.request.urlopen(url, timeout=1).read())
+            return data["webSocketDebuggerUrl"]
+        except Exception:
+            time.sleep(0.3)
+    return None
+
+
+class CDPLive:
+    """CDP 로 붙어 스크린샷을 찍고 알림창을 자동 확인한다. 자체 스레드/루프에서 돈다."""
+
+    def __init__(self, ws_url: str, scan_id: str, interval: float = 1.0):
+        self.ws_url = ws_url
+        self.scan_id = scan_id
+        self.interval = interval
+        self._id = 0
+        self._pending: dict[int, asyncio.Future] = {}
+        self._sessions: list[str] = []
+        self._stop = False
+        self.ws = None
+
+    # ── public ──
+    def run_forever(self):
+        try:
+            asyncio.run(self._run())
+        except Exception:
+            pass   # 라이브 화면 실패가 진단을 막아선 안 됨
+
+    def stop(self):
+        self._stop = True
+
+    # ── internal ──
+    async def _run(self):
+        import websockets
+        async with websockets.connect(self.ws_url, max_size=None) as ws:
+            self.ws = ws
+            recv = asyncio.create_task(self._recv_loop())
+            # 모든 탭(target)에 자동 attach → page 세션마다 Page.enable
+            await self._send_nowait(None, "Target.setAutoAttach",
+                                    {"autoAttach": True, "waitForDebuggerOnStart": False,
+                                     "flatten": True})
+            try:
+                while not self._stop:
+                    await self._shoot()
+                    await asyncio.sleep(self.interval)
+            finally:
+                recv.cancel()
+
+    async def _send_nowait(self, session, method, params=None):
+        self._id += 1
+        msg = {"id": self._id, "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = session
+        await self.ws.send(json.dumps(msg))
+
+    async def _request(self, session, method, params=None, timeout=5):
+        self._id += 1
+        mid = self._id
+        msg = {"id": mid, "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = session
+        fut = asyncio.get_event_loop().create_future()
+        self._pending[mid] = fut
+        await self.ws.send(json.dumps(msg))
+        try:
+            return await asyncio.wait_for(fut, timeout=timeout)
+        finally:
+            self._pending.pop(mid, None)
+
+    async def _recv_loop(self):
+        import scan_store
+        async for raw in self.ws:
+            try:
+                m = json.loads(raw)
+            except Exception:
+                continue
+            mid = m.get("id")
+            if mid in self._pending:
+                self._pending[mid].set_result(m.get("result", {}))
+                continue
+            method = m.get("method")
+            sess = m.get("sessionId")
+            if method == "Target.attachedToTarget":
+                ti = m["params"]["targetInfo"]
+                sid = m["params"]["sessionId"]
+                if ti.get("type") == "page":
+                    self._sessions.append(sid)
+                    await self._send_nowait(sid, "Page.enable")
+            elif method == "Target.detachedFromTarget":
+                sid = m["params"].get("sessionId")
+                if sid in self._sessions:
+                    self._sessions.remove(sid)
+            elif method == "Page.javascriptDialogOpening":
+                # 알림창 자동 확인
+                await self._send_nowait(sess, "Page.handleJavaScriptDialog",
+                                        {"accept": True})
+                scan_store.add_step(self.scan_id, "obs", "JS 대화상자 자동 확인(accept)")
+
+    async def _shoot(self):
+        import scan_store
+        if not self._sessions:
+            return
+        sid = self._sessions[-1]   # 가장 최근에 열린 탭
+        try:
+            r = await self._request(sid, "Page.captureScreenshot",
+                                    {"format": "jpeg", "quality": 45})
+            data = r.get("data")
+            if data:
+                scan_store.set_shot(self.scan_id, "data:image/jpeg;base64," + data)
+        except Exception:
+            pass

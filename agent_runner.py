@@ -89,6 +89,27 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
     if bu_logger.level > logging.INFO or bu_logger.level == logging.NOTSET:
         bu_logger.setLevel(logging.INFO)
     bu_logger.addHandler(handler)
+
+    # 라이브 화면 보기: 우리가 크롬을 직접 띄우고 CDP 로 스크린샷·알림창 처리
+    chrome_proc = live = None
+    options = dict(options)
+    if options.get("live_browser") and not DEMO:
+        try:
+            import live_browser
+            port = live_browser.free_port()
+            chrome_proc = live_browser.launch_chrome(port)
+            ws = live_browser.wait_ws(port)
+            if ws:
+                options["_cdp_url"] = f"http://127.0.0.1:{port}"
+                live = live_browser.CDPLive(ws, scan_id)
+                import threading as _t
+                _t.Thread(target=live.run_forever, daemon=True).start()
+                scan_store.add_step(scan_id, "obs", f"라이브 크롬 연결 (CDP :{port})")
+            else:
+                scan_store.add_step(scan_id, "obs", "라이브 크롬 CDP 연결 실패 — 기본 모드로 진행")
+        except Exception as e:
+            scan_store.add_step(scan_id, "obs", f"라이브 크롬 준비 실패: {e}")
+
     try:
         outcome = start_scan(target, item_code, max_rounds, options)
         scan_store.set_done(scan_id, outcome)
@@ -96,6 +117,13 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
         scan_store.set_error(scan_id, f"{type(e).__name__}: {e}")
     finally:
         bu_logger.removeHandler(handler)
+        if live:
+            live.stop()
+        if chrome_proc:
+            try:
+                chrome_proc.terminate()
+            except Exception:
+                pass
 
 
 def _demo_outcome(target: str, code: str) -> dict:
@@ -163,9 +191,10 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
         api_key=s.openrouter_api_key,
     )
 
-    # 2) 브라우저 — Burp 경유 크롬(CDP)에 붙거나, 없으면 로컬 크롬을 직접 띄움
-    if s.has_cdp:
-        browser = Browser(cdp_url=s.browser_cdp_url)
+    # 2) 브라우저 — 우선순위: 라이브 뷰가 띄운 크롬(_cdp_url) > Burp 경유(.env) > 로컬 직접
+    cdp = options.get("_cdp_url") or (s.browser_cdp_url if s.has_cdp else None)
+    if cdp:
+        browser = Browser(cdp_url=cdp)
     else:
         browser = Browser("chromium", headless=False)
 

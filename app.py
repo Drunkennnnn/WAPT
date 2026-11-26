@@ -53,6 +53,8 @@ def init_state():
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
     ss.setdefault("live_fullscreen", False)  # 라이브 뷰 전체화면 보기
+    ss.setdefault("live_browser", True)      # 콘솔이 크롬을 띄워 실시간 화면 보기
+    ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
 
 
 init_state()
@@ -72,9 +74,11 @@ def sync_active_scan():
     if snap["status"] == "running":
         if snap["steps"]:
             ss.steps = snap["steps"]
+        ss.live_shot = snap.get("shot")
         ss.current_action = f"[{snap['code']}] 점검 중… ({len(snap['steps'])} 스텝)"
         ss.running = True
         return
+    ss.live_shot = None
     # 완료 또는 오류 → 반영하고 종료
     if snap["status"] == "done" and snap["outcome"]:
         o = snap["outcome"]
@@ -155,6 +159,7 @@ def scan_options() -> dict:
         "scope_focus": ss.scope_focus,
         "block_destructive": ss.intensity != "공세적",  # 공세적일 때만 파괴적 행위 허용
         "block_out_of_scope": ss.safe_scope,
+        "live_browser": ss.live_browser,
     }
 
 
@@ -357,6 +362,9 @@ def render_control():
 
         ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 60, ss.max_rounds)
         ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
+        ss.live_browser = st.checkbox("실시간 화면 보기 (콘솔이 크롬을 띄움)",
+                                      ss.live_browser,
+                                      help="끄면 browser-use 가 자기 크롬을 띄움(화면 미표시)")
 
         b1, b2 = st.columns([3, 1])
         if b1.button("▶ 진단 시작", use_container_width=True, type="primary",
@@ -383,15 +391,25 @@ def render_live(fullscreen: bool = False):
             ss.live_fullscreen = not fullscreen
             st.rerun()
         box_h = "72vh" if fullscreen else "150px"
-        st.markdown(
-            f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-            f" background:{theme.CREAM}; height:{box_h}; min-height:90px;"
-            f" max-width:100%; resize:vertical; overflow:auto; display:flex;"
-            f" flex-direction:column; align-items:center; justify-content:center;"
-            f" gap:6px; color:{theme.MUTE};' title='아래 모서리를 드래그해 세로 크기 조절'>"
-            f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
-            f"<div style='font-size:11px; color:{theme.INK};'>{ss.current_action}</div>"
-            f"</div>", unsafe_allow_html=True)
+        if ss.live_shot:
+            # 실제 크롬 스크린샷을 박스에 표시
+            st.markdown(
+                f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
+                f" background:#000; height:{box_h}; min-height:90px; max-width:100%;"
+                f" resize:vertical; overflow:auto; display:flex; align-items:center;"
+                f" justify-content:center;'>"
+                f"<img src='{ss.live_shot}' style='max-width:100%; max-height:100%;'/>"
+                f"</div>", unsafe_allow_html=True)
+        else:
+            st.markdown(
+                f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
+                f" background:{theme.CREAM}; height:{box_h}; min-height:90px;"
+                f" max-width:100%; resize:vertical; overflow:auto; display:flex;"
+                f" flex-direction:column; align-items:center; justify-content:center;"
+                f" gap:6px; color:{theme.MUTE};' title='아래 모서리를 드래그해 세로 크기 조절'>"
+                f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
+                f"<div style='font-size:11px; color:{theme.INK};'>{ss.current_action}</div>"
+                f"</div>", unsafe_allow_html=True)
         st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
         st.markdown(theme.step_log(ss.steps), unsafe_allow_html=True)
         st.markdown(

@@ -25,6 +25,7 @@ def new_run(scan_id: str, code: str, target: str) -> None:
             "error": None,
             "code": code,
             "target": target,
+            "shot": None,          # 최신 크롬 스크린샷 (data URL)
         }
 
 
@@ -33,6 +34,14 @@ def add_step(scan_id: str, tag: str, text: str) -> None:
         r = _runs.get(scan_id)
         if r is not None and r["status"] == "running":
             r["steps"].append((tag, text))
+
+
+def set_shot(scan_id: str, data_url: str) -> None:
+    """최신 크롬 스크린샷(data URL)을 저장한다."""
+    with _lock:
+        r = _runs.get(scan_id)
+        if r is not None:
+            r["shot"] = data_url
 
 
 def set_done(scan_id: str, outcome: dict) -> None:
@@ -64,6 +73,7 @@ def snapshot(scan_id: str) -> dict | None:
             "error": r["error"],
             "code": r["code"],
             "target": r["target"],
+            "shot": r["shot"],
         }
 
 
