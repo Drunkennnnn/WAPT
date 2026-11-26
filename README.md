@@ -16,7 +16,9 @@ streamlit run app.py
 `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `LLM_MODEL`, `BURP_PROXY`.
 
 지금은 **더미 데이터**로 UI 가 돈다. 좌측에서 항목 고르고 `▶ 진단 시작`,
-또는 하단 채팅창에 `SI ㄱ` 처럼 명령하면 결과 패널·진행 그리드가 채워진다.
+또는 하단 채팅창에 자연어로 말하면(예: "sql 인젝션이랑 파일 업로드 봐줘",
+"지금 어디까지 했어?") LLM(`chat_agent.py`)이 의도를 파악해 점검·조회를 실행한다.
+`OPENROUTER_API_KEY` 가 없으면 예전 규칙 기반 명령(`SI ㄱ`, `상태`)으로 대체된다.
 
 ## 구조
 
