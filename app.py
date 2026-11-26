@@ -7,11 +7,16 @@ JM컬렉션 웹 취약점 AI 자율진단 — 운영 콘솔 (스켈레톤).
 agent_runner.py 한 곳에만 넣으면 된다 (DEMO=False). 이 대시보드는 '조작·관측
 패널'일 뿐, 진단 자체는 수행하지 않는다.
 """
+import threading
+import time
+import uuid
+
 import streamlit as st
 
 import theme
 import agent_runner
 import chat_agent
+import scan_store
 from jutonggi import load_items
 
 st.set_page_config(page_title="JM컬렉션 AI 자율진단 콘솔", layout="wide")
@@ -37,10 +42,46 @@ def init_state():
     ss.setdefault("burp_count", 0)
     ss.setdefault("results", {})           # {code: {verdict, endpoint, evidence, remediation}}
     ss.setdefault("current_action", "대기 중")
+    ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
 
 
 init_state()
 ss = st.session_state
+
+
+# ── 백그라운드 진단 상태를 store 에서 읽어 반영 (라이브 뷰) ──
+def sync_active_scan():
+    """실행 중이면 라이브 스텝을, 끝났으면 결과를 상태에 반영한다."""
+    if not ss.active_scan:
+        return
+    snap = scan_store.snapshot(ss.active_scan)
+    if snap is None:
+        ss.active_scan = None
+        ss.running = False
+        return
+    if snap["status"] == "running":
+        if snap["steps"]:
+            ss.steps = snap["steps"]
+        ss.current_action = f"[{snap['code']}] 점검 중… ({len(snap['steps'])} 스텝)"
+        ss.running = True
+        return
+    # 완료 또는 오류 → 반영하고 종료
+    if snap["status"] == "done" and snap["outcome"]:
+        o = snap["outcome"]
+        ss.steps = o["steps"]
+        ss.burp_count += o["burp_requests"]
+        ss.current_action = o["action"]
+        ss.results[snap["code"]] = o["result"]
+    else:
+        if snap["steps"]:
+            ss.steps = snap["steps"]
+        ss.current_action = f"[{snap['code']}] 오류: {snap['error']}"
+    scan_store.clear(ss.active_scan)
+    ss.active_scan = None
+    ss.running = False
+
+
+sync_active_scan()
 
 
 # ── 진단 실행(스텁 호출) ──────────────────────────────────
@@ -214,10 +255,21 @@ with ctrl:
         ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
 
         b1, b2 = st.columns([3, 1])
-        if b1.button("▶ 진단 시작", use_container_width=True):
-            run_scan(ss.selected)
+        if b1.button("▶ 진단 시작", use_container_width=True,
+                     disabled=bool(ss.active_scan)):
+            sid = uuid.uuid4().hex
+            scan_store.new_run(sid, ss.selected, ss.host)
+            ss.active_scan = sid
+            threading.Thread(
+                target=agent_runner.run_scan_live,
+                args=(sid, ss.host, ss.selected, ss.max_rounds,
+                      {"block_destructive": ss.safe_destructive,
+                       "block_out_of_scope": ss.safe_scope}),
+                daemon=True,
+            ).start()
             st.rerun()
-        b2.button("■", use_container_width=True)
+        b2.button("■", use_container_width=True, disabled=not ss.active_scan,
+                  help="진행 중 점검은 크롬 창을 닫거나 터미널에서 멈춰라")
 
 # 라이브 뷰
 with live:
@@ -281,4 +333,10 @@ if prompt:
     with st.spinner("생각 중..."):
         reply = handle_chat(prompt, history)
     ss.messages.append({"role": "assistant", "content": reply})
+    st.rerun()
+
+
+# ── 백그라운드 진단이 도는 동안 짧은 주기로 폴링(라이브 갱신) ──
+if ss.active_scan:
+    time.sleep(1.0)
     st.rerun()
