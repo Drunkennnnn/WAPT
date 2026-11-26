@@ -56,14 +56,13 @@ def init_state():
     ss.setdefault("current_action", "대기 중")
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
-    ss.setdefault("live_fullscreen", False)  # 라이브 뷰 전체화면 보기
     ss.setdefault("login_id", "")            # 대상 사이트 로그인 계정 (세션 보관)
     ss.setdefault("login_pw", "")
     ss.setdefault("login_url", "")
-    ss.setdefault("chrome_mode", "launch")   # launch | attach | off
+    ss.setdefault("chrome_mode", "launch")   # launch 로 고정 (콘솔이 크롬 직접 띄움 + 실시간 화면)
     ss.setdefault("attach_cdp", "http://127.0.0.1:9222")  # 기존 크롬 CDP 주소
     ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
-    ss.setdefault("use_burp", False)         # 트래픽을 Burp 프록시로 보냄
+    ss.setdefault("use_burp", True)          # 트래픽을 Burp 프록시로 보냄 (기본 켜짐)
     ss.setdefault("page", "진단")             # 진단 | 결과
 
 
@@ -348,9 +347,8 @@ with top[1]:
         ss.page = nav
         st.rerun()
 with top[2]:
-    # 실제 설정 상태 표시 (크롬 실행 방식 + Burp 경유 여부)
-    mode_txt = {"launch": "새 창", "attach": "기존 창", "off": "기본"}[ss.chrome_mode]
-    pills = [f"<span class='pill'>{mode_txt}</span>"]
+    # 실제 설정 상태 표시 (Burp 경유 여부)
+    pills = []
     if ss.use_burp and ss.chrome_mode == "launch":
         pills.append("<span class='pill'>Burp 경유</span>")
     st.markdown(
@@ -413,22 +411,11 @@ def render_control():
 
         ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 60, ss.max_rounds)
         ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
-        cmodes = {"콘솔이 새 창 (실시간 화면)": "launch",
-                  "기존 크롬에 연결 (내 창·로그인 유지)": "attach",
-                  "browser-use 기본 (화면 없음)": "off"}
-        clabels = list(cmodes)
-        cidx = [v for v in cmodes.values()].index(ss.chrome_mode)
-        csel = st.selectbox("크롬 실행 방식", clabels, index=cidx)
-        ss.chrome_mode = cmodes[csel]
-
-        if ss.chrome_mode == "attach":
-            ss.attach_cdp = st.text_input("기존 크롬 CDP 주소", ss.attach_cdp)
-            st.caption("먼저 크롬을 이렇게 띄우고 로그인해 두세요 (세션 유지):")
-            st.code('chrome.exe --remote-debugging-port=9222 '
-                    '--user-data-dir="%LOCALAPPDATA%\\scan-chrome"', language="text")
-        elif ss.chrome_mode == "launch":
-            ss.use_burp = st.checkbox("Burp 경유 (트래픽을 프록시로)", ss.use_burp,
-                                      help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
+        # 크롬 실행 방식은 'launch'(콘솔이 크롬 직접 띄움 + 실시간 화면)로 통일한다.
+        # AI 가 크롬을 조작하는 모습 + 실시간 화면 + Burp 경유를 한 번에 제공한다.
+        ss.chrome_mode = "launch"
+        ss.use_burp = st.checkbox("Burp 경유 (트래픽을 프록시로)", ss.use_burp,
+                                  help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
 
         b1, b2 = st.columns([3, 1])
         if b1.button("▶ 진단 시작", use_container_width=True, type="primary",
@@ -446,31 +433,26 @@ def render_control():
                   help="진행 중 점검은 크롬 창을 닫거나 터미널에서 멈춰라")
 
 
-def render_live(fullscreen: bool = False):
+def render_live():
     with st.container(border=True):
-        head = st.columns([3, 1])
-        head[0].markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
-        if head[1].button("⤢ 닫기" if fullscreen else "⛶ 전체화면",
-                          use_container_width=True, key=f"fs_btn_{fullscreen}"):
-            ss.live_fullscreen = not fullscreen
-            st.rerun()
-        box_h = "80vh" if fullscreen else "460px"
+        st.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
         if ss.live_shot:
-            # 실제 크롬 스크린샷을 박스에 표시
+            # 실제 크롬 스크린샷을 16:9 박스에 표시 (뷰포트도 1280x720 로 고정됨 → 여백 없음)
             st.markdown(
                 f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-                f" background:#000; height:{box_h}; min-height:90px; max-width:100%;"
-                f" resize:vertical; overflow:auto; display:flex; align-items:center;"
+                f" background:#000; width:100%; aspect-ratio:16/9; max-width:100%;"
+                f" overflow:hidden; display:flex; align-items:center;"
                 f" justify-content:center;'>"
-                f"<img src='{ss.live_shot}' style='max-width:100%; max-height:100%;'/>"
+                f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
+                f" object-fit:contain;'/>"
                 f"</div>", unsafe_allow_html=True)
         else:
             st.markdown(
                 f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-                f" background:{theme.CREAM}; height:{box_h}; min-height:90px;"
-                f" max-width:100%; resize:vertical; overflow:auto; display:flex;"
+                f" background:{theme.CREAM}; width:100%; aspect-ratio:16/9;"
+                f" max-width:100%; overflow:hidden; display:flex;"
                 f" flex-direction:column; align-items:center; justify-content:center;"
-                f" gap:6px; color:{theme.MUTE};' title='아래 모서리를 드래그해 세로 크기 조절'>"
+                f" gap:6px; color:{theme.MUTE};'>"
                 f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
                 f"<div style='font-size:11px; color:{theme.INK};'>{ss.current_action}</div>"
                 f"</div>", unsafe_allow_html=True)
@@ -504,6 +486,7 @@ def render_results_page():
         k[2].markdown(theme.kpi("추가확인", f"{review}", theme.CARAMEL), unsafe_allow_html=True)
         k[3].markdown(theme.kpi("양호", f"{good}", theme.GOOD), unsafe_allow_html=True)
         k[4].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
+        st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
 
@@ -574,9 +557,7 @@ def render_chat():
 
 
 # ── 페이지 라우팅 ────────────────────────────────────────
-if ss.live_fullscreen:
-    render_live(fullscreen=True)
-elif ss.page == "결과":
+if ss.page == "결과":
     render_results_page()
 else:
     # 위: 라이브 뷰(전체 폭) / 아래: 명령·제어 통합 바

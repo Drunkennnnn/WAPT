@@ -170,6 +170,10 @@ class CDPLive:
                     self._sessions.append(sid)
                     self._urls[sid] = ti.get("url", "")
                     await self._send_nowait(sid, "Page.enable")
+                    # 뷰포트를 16:9(1280x720)로 고정 → 스크린샷에 좌우 검은 여백이 안 생긴다.
+                    await self._send_nowait(sid, "Emulation.setDeviceMetricsOverride",
+                        {"width": 1280, "height": 720, "deviceScaleFactor": 1,
+                         "mobile": False})
             elif method == "Target.detachedFromTarget":
                 sid = m["params"].get("sessionId")
                 if sid in self._sessions:
