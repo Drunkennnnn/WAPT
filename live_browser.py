@@ -233,8 +233,8 @@ class CDPLive:
         if not sid:
             return
         try:
-            # 배경 탭은 렌더가 멈출 수 있어 전면화 후 캡처
-            await self._send_nowait(sid, "Page.bringToFront")
+            # fromSurface 기본값이라 배경 탭도 렌더 표면에서 캡처된다.
+            # (bringToFront 는 포커스를 계속 뺏어 창이 불안정해지므로 쓰지 않는다)
             r = await self._request(sid, "Page.captureScreenshot",
                                     {"format": "jpeg", "quality": 45,
                                      "captureBeyondViewport": False})

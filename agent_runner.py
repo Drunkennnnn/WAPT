@@ -230,11 +230,12 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
     # highlight_actions: 에이전트가 클릭·입력하는 요소에 박스를 쳐서 관측을 쉽게 한다.
     # judge=False: 실행 후 스크린샷을 비전 모델로 재판단하는 기능을 끈다.
     #   (DeepSeek 은 OpenRouter 로 비전 요청 시 404 → 로그만 더러워지고 비치명적이라 끔)
-    agent_kwargs = dict(task=task, llm=llm, browser=browser,
-                        highlight_actions=True, judge=False)
-    if tools is not None:
-        agent_kwargs["tools"] = tools
-    agent = Agent(**agent_kwargs)
+    base = dict(task=task, llm=llm, browser=browser,
+                highlight_actions=True, judge=False)
+    try:
+        agent = Agent(**base, tools=tools) if tools is not None else Agent(**base)
+    except Exception:
+        agent = Agent(**base)   # 도구 등록이 거부되면 도구 없이 진행
     history = await agent.run(max_steps=max_rounds)
 
     return _history_to_outcome(history, target, item_code)
