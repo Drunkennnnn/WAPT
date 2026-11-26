@@ -1,0 +1,56 @@
+"""
+런타임 API 키·모델 설정 (UI에서 조절).
+
+config.get_settings() 는 os.environ 을 읽으므로, 여기서 os.environ 을 바꾸면
+스캔 에이전트(agent_runner)와 채팅(chat_agent) 양쪽에 즉시 반영된다.
+.env 저장은 선택 — 다음 실행에도 유지하고 싶을 때만.
+"""
+import os
+from pathlib import Path
+
+_ENV = Path(__file__).parent / ".env"
+
+# 모델 목록을 못 불러왔을 때 쓰는 기본 후보 (OpenRouter 모델 id)
+CURATED = [
+    "deepseek/deepseek-chat",
+    "deepseek/deepseek-r1",
+    "anthropic/claude-3.5-sonnet",
+    "openai/gpt-4o",
+    "google/gemini-2.0-flash-001",
+]
+
+
+def apply_runtime(api_key: str | None = None, model: str | None = None) -> None:
+    """현재 프로세스의 환경변수를 갱신한다(이번 세션 즉시 반영)."""
+    if api_key is not None:
+        os.environ["OPENROUTER_API_KEY"] = api_key
+    if model is not None:
+        os.environ["LLM_MODEL"] = model
+
+
+def save_to_env(**kv: str) -> None:
+    """.env 에 key=value 를 upsert 한다(없으면 추가, 있으면 교체). 주석은 보존."""
+    lines = _ENV.read_text(encoding="utf-8").splitlines() if _ENV.exists() else []
+    seen = set()
+    out = []
+    for ln in lines:
+        stripped = ln.lstrip()
+        if "=" in ln and not stripped.startswith("#"):
+            k = ln.split("=", 1)[0].strip()
+            if k in kv:
+                out.append(f"{k}={kv[k]}")
+                seen.add(k)
+                continue
+        out.append(ln)
+    for k, v in kv.items():
+        if k not in seen:
+            out.append(f"{k}={v}")
+    _ENV.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def fetch_models(api_key: str, base_url: str) -> list[str]:
+    """OpenRouter(OpenAI 호환)에서 사용 가능한 모델 id 목록을 가져온다."""
+    from openai import OpenAI
+
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    return sorted({m.id for m in client.models.list().data})
