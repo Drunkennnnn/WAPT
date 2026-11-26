@@ -240,7 +240,7 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
         agent = Agent(**base)   # 도구 등록이 거부되면 도구 없이 진행
     history = await agent.run(max_steps=max_rounds)
 
-    return _history_to_outcome(history, target, item_code)
+    return _history_to_outcome(history, target, item_code, max_rounds)
 
 
 # 진단 수준별 공격 강도 지침 (프롬프트 주입)
@@ -281,8 +281,17 @@ def _login_rule(target: str, options: dict) -> str | None:
         return None
     url = (options.get("login_url") or "").strip()
     where = f"로그인 페이지({url})" if url else "로그인 페이지를 찾아"
-    return (f"먼저 대상 사이트 {where}에서 아이디 '{uid}', 비밀번호 '{pw}' 로 로그인하라. "
-            "로그인에 성공한 상태에서 아래 작업을 수행한다.")
+    return (
+        f"먼저 대상 사이트 {where}에서 로그인하라. 아래 절차를 그대로 따른다:\n"
+        f"  1) 로그인 페이지로 이동한다.\n"
+        f"  2) 아이디 입력칸(placeholder·label·name 이 아이디/ID/MEMBER/USER/EMAIL 계열, "
+        f"보통 password 가 아닌 첫 text 입력칸)에 '{uid}' 를 입력한다.\n"
+        f"  3) 비밀번호 입력칸(type=password 인 칸)에 '{pw}' 를 입력한다.\n"
+        f"  4) 로그인/제출 버튼(type=submit 이거나 텍스트가 '로그인'/'Login')을 클릭한다.\n"
+        f"  5) 페이지 이동(리다이렉트)을 기다린 뒤, 현재 URL 이 로그인 페이지를 벗어났는지 확인한다.\n"
+        f"  6) 아직 로그인 페이지에 남아 있으면 입력칸을 다시 찾아 한 번 더 시도하고, "
+        f"그래도 실패하면 무엇이 보였는지(필드명·오류 메시지) 근거에 남긴다.\n"
+        "반드시 로그인에 성공한 상태에서 아래 점검을 수행한다. 로그인 전에는 본 점검을 시작하지 마라.")
 
 
 def _build_free_task(target: str, task_text: str, options: dict) -> str:
@@ -354,6 +363,11 @@ def _build_task(target: str, code: str, options: dict) -> str:
         "브라우저로 하기 어려운 요청(헤더·쿠키 변조 재전송, PUT/DELETE/TRACE 등 비정상 "
         "메소드, 바디 조작)은 send_http_request 도구를 자율적으로 활용하라.",
         "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
+        "발견한 모든 입력포인트(URL·파라미터)를 하나도 빠짐없이 실제로 점검(페이로드 주입 → "
+        "응답 관찰)하기 전에는 절대 최종 판단을 내리거나 작업을 종료하지 마라. 파라미터 하나만 "
+        "보고 성급히 끝내지 말고, 각 입력포인트마다 시도한 페이로드와 관찰 결과를 근거에 남겨라. "
+        "남은 스텝이 있는 한 다음 입력포인트로 계속 진행한다. 모든 입력포인트 점검을 마친 "
+        "뒤에야 전체를 종합해 마지막에 한 번만 판단을 명시한다.",
         "판단은 반드시 위 criteria(양호/취약 기준)에 대조해서 내린다.",
         "근거·조치 등 모든 설명 문장은 반드시 한국어로 작성한다. "
         "SQL·XSS 같은 고유 용어나 payload 는 원문 그대로 둬도 되지만, 설명은 한국어로 쓴다.",
@@ -396,7 +410,7 @@ def _item_briefing(item: dict) -> str:
 _VERDICTS = ("취약", "양호", "추가확인")
 
 
-def _history_to_outcome(history, target: str, code: str) -> dict:
+def _history_to_outcome(history, target: str, code: str, max_rounds: int = 0) -> dict:
     """browser-use 의 실행 history 를 app.py 가 기대하는 dict 로 변환한다.
 
     history API 도 버전마다 다르다(final_result / model_actions / urls 등).
@@ -409,6 +423,15 @@ def _history_to_outcome(history, target: str, code: str) -> dict:
     steps = []
     if n_steps:
         steps.append(("act", f"에이전트 {n_steps}스텝 수행 (행동·관찰은 Burp/브라우저에서 확인)"))
+    # 종료 사유: max_steps 에 도달했으면 한도 소진(점검이 중간에 잘렸을 수 있음),
+    #           아니면 에이전트가 스스로 완료(판단을 내리고 종료)한 것.
+    if max_rounds and n_steps:
+        if n_steps >= max_rounds:
+            steps.append(("obs", f"종료 사유: max_steps({max_rounds}) 소진 — 스텝 한도에 걸려 중단됨. "
+                                   "점검이 끝까지 안 됐으면 max rounds 를 올려라."))
+        else:
+            steps.append(("obs", f"종료 사유: 에이전트 자체 완료 ({n_steps}/{max_rounds} 스텝 사용, "
+                                   "한도 여유 있음)."))
     for e in errors:
         steps.append(("obs", f"오류: {str(e)[:200]}"))
     if final_text:
