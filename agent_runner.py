@@ -218,11 +218,23 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
     else:
         task = _build_task(target, item_code, options)
 
+    # 프록시 레벨 도구: 에이전트가 스캔 중 스스로 raw HTTP 요청을 Burp 경유로 보냄
+    #   (헤더·메소드·바디 변조, 재전송 등 브라우저로 어려운 조작의 자율 수행)
+    try:
+        import burp_tools
+        proxy = options.get("burp_proxy") if options.get("use_burp") else None
+        tools = burp_tools.build(proxy, target, options.get("block_out_of_scope", True))
+    except Exception:
+        tools = None
+
     # highlight_actions: 에이전트가 클릭·입력하는 요소에 박스를 쳐서 관측을 쉽게 한다.
     # judge=False: 실행 후 스크린샷을 비전 모델로 재판단하는 기능을 끈다.
     #   (DeepSeek 은 OpenRouter 로 비전 요청 시 404 → 로그만 더러워지고 비치명적이라 끔)
-    agent = Agent(task=task, llm=llm, browser=browser,
-                  highlight_actions=True, judge=False)
+    agent_kwargs = dict(task=task, llm=llm, browser=browser,
+                        highlight_actions=True, judge=False)
+    if tools is not None:
+        agent_kwargs["tools"] = tools
+    agent = Agent(**agent_kwargs)
     history = await agent.run(max_steps=max_rounds)
 
     return _history_to_outcome(history, target, item_code)
@@ -309,6 +321,8 @@ def _build_task(target: str, code: str, options: dict) -> str:
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 어떤 도메인·호스트에도 요청하지 마라.")
     rules += [
+        "브라우저로 하기 어려운 요청(헤더·쿠키 변조 재전송, PUT/DELETE/TRACE 등 비정상 "
+        "메소드, 바디 조작)은 send_http_request 도구를 자율적으로 활용하라.",
         "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
         "판단은 반드시 위 criteria(양호/취약 기준)에 대조해서 내린다.",
         "마지막에 반드시 아래 형식으로 결론을 한 줄로 명시한다:",
