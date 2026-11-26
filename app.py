@@ -23,6 +23,9 @@ from jutonggi import load_items
 
 st.set_page_config(page_title="JM컬렉션 AI 자율진단 콘솔", layout="wide")
 st.markdown(theme.css(), unsafe_allow_html=True)
+# 상단이 잘리지 않게 본문 위 여백 확보
+st.markdown("<style>.block-container{padding-top:3rem !important;}</style>",
+            unsafe_allow_html=True)
 
 ITEMS = load_items()
 CODES = {it["code"].upper(): it for it in ITEMS}
@@ -92,16 +95,25 @@ sync_active_scan()
 # ── API 키 · 모델 설정 (상단 팝오버에 담김) ───────────────
 def render_settings():
     s = config.get_settings()
-    st.caption("OpenRouter 키: " +
-               ("● 설정됨" if s.has_api_key else "✕ 없음 — 입력 필요"))
-    key_in = st.text_input("OpenRouter API 키", type="password",
-                           placeholder="sk-or-...", key="key_input")
-    persist_key = st.checkbox(".env 에 저장", key="persist_key")
-    if st.button("키 적용", use_container_width=True) and key_in.strip():
-        model_config.apply_runtime(api_key=key_in.strip())
-        if persist_key:
-            model_config.save_to_env(OPENROUTER_API_KEY=key_in.strip())
-        st.rerun()
+
+    # 키가 이미 .env/환경에 있으면 입력창을 숨기고, 바꿀 때만 펼친다
+    def _key_form():
+        key_in = st.text_input("새 OpenRouter API 키", type="password",
+                               placeholder="sk-or-...", key="key_input")
+        persist_key = st.checkbox(".env 에 저장", key="persist_key")
+        if st.button("키 적용", use_container_width=True) and key_in.strip():
+            model_config.apply_runtime(api_key=key_in.strip())
+            if persist_key:
+                model_config.save_to_env(OPENROUTER_API_KEY=key_in.strip())
+            st.rerun()
+
+    if s.has_api_key:
+        st.caption("OpenRouter 키: ● 설정됨 — 입력 불필요")
+        with st.expander("키 변경"):
+            _key_form()
+    else:
+        st.caption("OpenRouter 키: ✕ 없음 — 입력 필요")
+        _key_form()
 
     st.divider()
 
@@ -282,17 +294,16 @@ with top[0]:
         unsafe_allow_html=True)
 with top[1]:
     st.markdown(
-        f"<div style='text-align:right;'>"
+        f"<div style='text-align:right; padding-top:6px;'>"
         f"<span class='pill'>Burp 경유</span></div>",
         unsafe_allow_html=True)
-    with st.popover(f"⚙ {config.get_settings().llm_model}", use_container_width=True):
-        render_settings()
 st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER}; margin:10px 0 16px;'>",
             unsafe_allow_html=True)
 
 
 # ── 3분할 ────────────────────────────────────────────────
-ctrl, live, result = st.columns([0.9, 1.2, 1.0], gap="medium")
+# 라이브 뷰를 맨 오른쪽에 둔다 — 가로로 키워도 옆 패널과 겹치지 않도록
+ctrl, result, live = st.columns([0.9, 1.0, 1.2], gap="medium")
 
 # 제어 · 명령
 with ctrl:
@@ -361,7 +372,7 @@ with live:
         st.markdown(
             f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
             f" background:{theme.CREAM}; height:150px; min-height:90px; min-width:140px;"
-            f" max-width:100%; resize:both; overflow:auto; display:flex; flex-direction:column;"
+            f" max-width:90vw; resize:both; overflow:auto; display:flex; flex-direction:column;"
             f" align-items:center; justify-content:center; gap:6px; color:{theme.MUTE};'"
             f" title='오른쪽 아래 모서리를 드래그해 크기 조절'>"
             f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
@@ -410,6 +421,13 @@ with st.container(border=True):
     for m in ss.messages[-8:]:
         with st.chat_message(m["role"]):
             st.markdown(m["content"])
+
+    # 모델·API 토글 — 채팅 입력창 바로 위 (클로드식)
+    bar = st.columns([1, 3])
+    with bar[0]:
+        with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
+                        use_container_width=True):
+            render_settings()
 
 prompt = st.chat_input("자유롭게 말해 — 예: sql 인젝션 점검해줘 / 지금 어디까지 했어?")
 if prompt:
