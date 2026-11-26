@@ -53,6 +53,9 @@ def init_state():
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
     ss.setdefault("live_fullscreen", False)  # 라이브 뷰 전체화면 보기
+    ss.setdefault("login_id", "")            # 대상 사이트 로그인 계정 (세션 보관)
+    ss.setdefault("login_pw", "")
+    ss.setdefault("login_url", "")
     ss.setdefault("chrome_mode", "launch")   # launch | attach | off
     ss.setdefault("attach_cdp", "http://127.0.0.1:9222")  # 기존 크롬 CDP 주소
     ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
@@ -161,6 +164,7 @@ def scan_options() -> dict:
         "scope_focus": ss.scope_focus,
         "block_destructive": ss.intensity != "공세적",  # 공세적일 때만 파괴적 행위 허용
         "block_out_of_scope": ss.safe_scope,
+        "login_id": ss.login_id, "login_pw": ss.login_pw, "login_url": ss.login_url,
         "chrome_mode": ss.chrome_mode,
         "attach_cdp": ss.attach_cdp,
         "use_burp": ss.use_burp,
@@ -356,6 +360,14 @@ def render_control():
         else:
             ss.host = TARGETS[tsel]
             st.caption(f"대상: http://{ss.host}/")
+
+        # 사이트 로그인 계정 — 주면 에이전트가 먼저 로그인 후 점검
+        with st.expander("로그인 계정 " + ("● 설정됨" if ss.login_id else "(선택)")):
+            ss.login_id = st.text_input("아이디", ss.login_id)
+            ss.login_pw = st.text_input("비밀번호", ss.login_pw, type="password")
+            ss.login_url = st.text_input("로그인 페이지 URL (비우면 자동 탐색)",
+                                         ss.login_url, placeholder="예: /loginForm.do")
+            st.caption("계정은 이 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
 
         labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
         sel_idx = next((i for i, it in enumerate(ITEMS)
