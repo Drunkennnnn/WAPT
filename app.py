@@ -424,7 +424,8 @@ def render_control():
             ss.scope_focus = ""
             st.caption("사이트 전체 페이지·입력 포인트를 에이전트가 자율 순회")
 
-        ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 60, ss.max_rounds)
+        ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500, ss.max_rounds,
+                                   step=5)
         ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
         # 크롬 실행 방식은 'launch'(콘솔이 크롬 직접 띄움 + 실시간 화면)로 통일한다.
         # AI 가 크롬을 조작하는 모습 + 실시간 화면 + Burp 경유를 한 번에 제공한다.
