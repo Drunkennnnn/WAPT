@@ -15,9 +15,11 @@ CARD = "#FFFFFF"      # 안쪽 카드
 BORDER = "#E7DFD2"    # 헤어라인
 INK = "#3D2B1F"       # 본문(에스프레소)
 MUTE = "#8C7F6E"      # 보조 텍스트
-TAUPE = "#7A7066"     # 주 채움(버튼·알약·CTA)
+TAUPE = "#7A7066"     # 주 채움(알약)
 TAUPE_D = "#655C52"   # hover/진한
 CARAMEL = "#8F6741"   # 포인트(뱃지·라벨)
+BTN = "#C8822E"       # 버튼 — 밝고 따뜻한 캐러멜(활성 느낌)
+BTN_D = "#AE6E22"     # 버튼 hover
 
 VULN = "#A8513C"      # 취약 - 테라코타
 VULN_BG = "#F3E3DC"
@@ -53,15 +55,15 @@ def css() -> str:
   .pill-off {{ background:{BEIGE}; color:{MUTE}; font-size:12px; padding:3px 10px;
     border-radius:20px; }}
   /* Streamlit 기본 버튼을 토프로 */
-  .stButton > button {{ background:{CARAMEL}; color:#fff; border:none;
-    border-radius:8px; font-weight:600; transition:filter .12s; }}
-  .stButton > button:hover:enabled {{ filter:brightness(1.10); color:#fff; }}
-  /* 주 CTA(진단 시작 등)는 더 또렷하게 */
-  .stButton > button[kind="primary"] {{ background:{CARAMEL}; color:#fff;
-    box-shadow:0 1px 3px rgba(61,43,31,.28); }}
+  .stButton button {{ background:{BTN} !important; color:#fff !important;
+    border:none !important; border-radius:8px !important; font-weight:600 !important;
+    box-shadow:0 1px 3px rgba(61,43,31,.25); transition:filter .12s; }}
+  .stButton button * {{ color:#fff !important; }}
+  .stButton button:hover:enabled {{ background:{BTN_D} !important; filter:none; }}
   /* 비활성은 확실히 연하게 — 활성과 구분 */
-  .stButton > button:disabled {{ background:{BEIGE}; color:{MUTE};
-    font-weight:500; box-shadow:none; cursor:not-allowed; }}
+  .stButton button:disabled {{ background:{BEIGE} !important; box-shadow:none;
+    cursor:not-allowed; }}
+  .stButton button:disabled * {{ color:{MUTE} !important; }}
   /* 테두리 컨테이너를 베이지 패널로 */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
     background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
