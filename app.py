@@ -61,6 +61,31 @@ def run_scan(code: str):
     ss.running = False
 
 
+def compute_grade(results: dict) -> str:
+    """점검 결과로 종합 등급(A/B/C/–)을 산출한다.
+
+    항목 중요도(상/중/하)를 카탈로그에서 읽어 취약의 심각도로 등급을 정한다:
+      · 상 취약 1건 이상            → C
+      · 중 취약(상 없음)           → B
+      · 하 취약 또는 추가확인만     → B
+      · 전부 양호                  → A
+      · 점검 전                    → –
+    ※ 팀 공식 등급표가 있으면 이 로직을 교체. (지금은 기본 가중 규칙)
+    """
+    if not results:
+        return "–"
+    sev = {c: CODES.get(c, {}).get("severity", "상") for c in results}
+    vuln = [c for c, r in results.items() if r["verdict"] == "취약"]
+    review = [c for c, r in results.items() if r["verdict"] == "추가확인"]
+    if any(sev.get(c) in ("상", "") for c in vuln):
+        return "C"
+    if any(sev.get(c) == "중" for c in vuln):
+        return "B"
+    if vuln or review:
+        return "B"
+    return "A"
+
+
 def status_summary() -> dict:
     vuln = [c for c, r in ss.results.items() if r["verdict"] == "취약"]
     return {
@@ -234,8 +259,7 @@ with result:
         st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
         done = len(ss.results)
         vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
-        # TODO: 실제 등급은 팀 등급표(A/B/C) + 항목 중요도(상/중/하) 가중치로 산출.
-        grade = "C" if vuln else ("A" if done else "–")
+        grade = compute_grade(ss.results)
         g = st.columns(2)
         g[0].markdown(theme.kpi("종합 등급", grade,
                       theme.VULN if vuln else theme.INK), unsafe_allow_html=True)
