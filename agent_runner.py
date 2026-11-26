@@ -251,6 +251,14 @@ _INTENSITY = {
 }
 
 
+# 로그인 벽·빈 페이지에서 성급히 끝내지 않도록 하는 공통 지침
+_PERSIST_RULE = (
+    "접속 시 'alert 후 로그인 페이지로 리다이렉트'되거나 빈 페이지가 나와도 거기서 멈추지 "
+    "마라. 알림창은 확인(accept)하고, 계정이 주어졌으면 로그인한 뒤 실제 기능 페이지로 "
+    "들어가 충분히 탐색하며 점검하라. 로그인 벽만 보고 성급히 결론 내지 마라."
+)
+
+
 def _login_rule(target: str, options: dict) -> str | None:
     """로그인 계정이 주어지면 '먼저 로그인하라'는 지시를 만든다."""
     uid = (options.get("login_id") or "").strip()
@@ -277,6 +285,7 @@ def _build_free_task(target: str, task_text: str, options: dict) -> str:
         rules.insert(3, login)
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 도메인·호스트엔 요청하지 마라.")
+    rules.append(_PERSIST_RULE)
     rules.append("끝나면 수행한 내용과 결과를 한국어로 간단히 요약하라.")
     return "\n".join(rules)
 
@@ -321,6 +330,7 @@ def _build_task(target: str, code: str, options: dict) -> str:
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 어떤 도메인·호스트에도 요청하지 마라.")
     rules += [
+        _PERSIST_RULE,
         "브라우저로 하기 어려운 요청(헤더·쿠키 변조 재전송, PUT/DELETE/TRACE 등 비정상 "
         "메소드, 바디 조작)은 send_http_request 도구를 자율적으로 활용하라.",
         "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
