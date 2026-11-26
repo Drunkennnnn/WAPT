@@ -17,6 +17,8 @@ import theme
 import agent_runner
 import chat_agent
 import scan_store
+import config
+import model_config
 from jutonggi import load_items
 
 st.set_page_config(page_title="JM컬렉션 AI 자율진단 콘솔", layout="wide")
@@ -45,6 +47,7 @@ def init_state():
     ss.setdefault("results", {})           # {code: {verdict, endpoint, evidence, remediation}}
     ss.setdefault("current_action", "대기 중")
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
+    ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
 
 
 init_state()
@@ -84,6 +87,47 @@ def sync_active_scan():
 
 
 sync_active_scan()
+
+
+# ── 사이드바: API 키 · 모델 설정 ──────────────────────────
+with st.sidebar:
+    st.subheader("API · 모델")
+    s = config.get_settings()
+    st.caption("OpenRouter 키: " +
+               ("● 설정됨" if s.has_api_key else "✕ 없음 — 입력 필요"))
+
+    key_in = st.text_input("OpenRouter API 키", type="password",
+                           placeholder="sk-or-...", key="key_input")
+    persist_key = st.checkbox(".env 에 저장 (다음 실행에도 유지)", key="persist_key")
+    if st.button("키 적용", use_container_width=True) and key_in.strip():
+        model_config.apply_runtime(api_key=key_in.strip())
+        if persist_key:
+            model_config.save_to_env(OPENROUTER_API_KEY=key_in.strip())
+        st.rerun()
+
+    st.divider()
+
+    if st.button("OpenRouter 모델 목록 불러오기", use_container_width=True,
+                 disabled=not s.has_api_key):
+        try:
+            with st.spinner("모델 목록 가져오는 중…"):
+                ss.model_list = model_config.fetch_models(
+                    s.openrouter_api_key, s.openrouter_base_url)
+            st.success(f"{len(ss.model_list)}개 모델 로드")
+        except Exception as e:
+            st.error(f"실패: {type(e).__name__} — {e}")
+
+    opts = list(ss.model_list) if ss.model_list else list(model_config.CURATED)
+    if s.llm_model not in opts:
+        opts = [s.llm_model] + opts
+    model_sel = st.selectbox("모델", opts, index=opts.index(s.llm_model))
+    persist_model = st.checkbox(".env 에 모델 저장", key="persist_model")
+    if model_sel != s.llm_model:
+        model_config.apply_runtime(model=model_sel)
+        if persist_model:
+            model_config.save_to_env(LLM_MODEL=model_sel)
+        st.rerun()
+    st.caption(f"현재 모델: `{s.llm_model}`")
 
 
 # 진단 대상 프리셋 (사용자/관리자 사이트)
@@ -243,7 +287,7 @@ with top[1]:
     st.markdown(
         f"<div style='text-align:right; padding-top:6px;'>"
         f"<span class='pill'>Burp 경유</span>&nbsp;"
-        f"<span class='pill-off'>DeepSeek V4.1</span></div>",
+        f"<span class='pill-off'>{config.get_settings().llm_model}</span></div>",
         unsafe_allow_html=True)
 st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER}; margin:10px 0 16px;'>",
             unsafe_allow_html=True)
