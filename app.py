@@ -7,6 +7,7 @@ JM컬렉션 웹 취약점 AI 자율진단 — 운영 콘솔 (스켈레톤).
 agent_runner.py 한 곳에만 넣으면 된다 (DEMO=False). 이 대시보드는 '조작·관측
 패널'일 뿐, 진단 자체는 수행하지 않는다.
 """
+import base64
 import threading
 import time
 import uuid
@@ -216,6 +217,8 @@ def status_summary() -> dict:
 # ── LLM 채팅이 호출하는 도구들 ────────────────────────────
 def tool_start_scan(codes: list) -> dict:
     out, unknown = {}, []
+    if not codes:                 # 항목 미지정 → 제어판에서 선택된 항목 사용
+        codes = [ss.selected]
     for raw in codes:
         code = str(raw).strip().upper()
         if code not in CODES:
@@ -255,9 +258,17 @@ CHAT_HANDLERS = {
 }
 
 
-def handle_chat(text: str, history: list) -> str:
+def current_settings() -> dict:
+    """제어판 설정을 채팅 LLM 에 넘길 컨텍스트로 묶는다."""
+    return {"host": ss.host, "intensity": ss.intensity,
+            "scope_mode": ss.scope_mode, "scope_focus": ss.scope_focus,
+            "selected": ss.selected}
+
+
+def handle_chat(text: str, history: list, images: list | None = None) -> str:
     if chat_agent.is_available():
-        return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS)
+        return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS,
+                               settings=current_settings(), images=images)
     # 키가 없으면 예전 규칙 기반 명령으로 대체
     return handle_command(text) + (
         "\n\n_LLM 대화를 쓰려면 `.env` 에 `OPENROUTER_API_KEY` 를 넣고 재시작해._")
@@ -457,14 +468,25 @@ with st.container(border=True):
                         use_container_width=True):
             render_settings()
 
-prompt = st.chat_input("자유롭게 말해 — 예: sql 인젝션 점검해줘 / 지금 어디까지 했어?")
-if prompt:
-    history = list(ss.messages)
-    ss.messages.append({"role": "user", "content": prompt})
-    with st.spinner("생각 중..."):
-        reply = handle_chat(prompt, history)
-    ss.messages.append({"role": "assistant", "content": reply})
-    st.rerun()
+submitted = st.chat_input(
+    "자유롭게 말해 — 예: sql 인젝션 점검해줘 / 지금 어디까지 했어?",
+    accept_file=True, file_type=["png", "jpg", "jpeg", "webp", "gif"])
+if submitted:
+    # accept_file=True 면 .text / .files, 아니면 문자열
+    text = getattr(submitted, "text", submitted) or ""
+    files = list(getattr(submitted, "files", []) or [])
+    images = []
+    for f in files:
+        mime = getattr(f, "type", "") or "image/png"
+        images.append(f"data:{mime};base64,{base64.b64encode(f.getvalue()).decode()}")
+    if text.strip() or images:
+        history = list(ss.messages)
+        label = text + (f"  _[이미지 {len(images)}장 첨부]_" if images else "")
+        ss.messages.append({"role": "user", "content": label or "(이미지 첨부)"})
+        with st.spinner("생각 중..."):
+            reply = handle_chat(text, history, images=images or None)
+        ss.messages.append({"role": "assistant", "content": reply})
+        st.rerun()
 
 
 # ── 백그라운드 진단이 도는 동안 짧은 주기로 폴링(라이브 갱신) ──
