@@ -13,6 +13,7 @@ import time
 import uuid
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 import theme
 import agent_runner
@@ -65,6 +66,7 @@ def init_state():
     ss.setdefault("chrome_mode", "launch")   # launch 로 고정 (콘솔이 크롬 직접 띄움 + 실시간 화면)
     ss.setdefault("attach_cdp", "http://127.0.0.1:9222")  # 기존 크롬 CDP 주소
     ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
+    ss.setdefault("live_cdp_ws", None)       # 브라우저 CDP ws (실시간 영상용)
     ss.setdefault("use_burp", True)          # 트래픽을 Burp 프록시로 보냄 (기본 켜짐)
     ss.setdefault("page", "진단")             # 진단 | 결과
 
@@ -87,10 +89,12 @@ def sync_active_scan():
         if snap["steps"]:
             ss.steps = snap["steps"]
         ss.live_shot = snap.get("shot")
+        ss.live_cdp_ws = snap.get("cdp_ws")
         ss.current_action = f"[{snap['code']}] 점검 중… ({len(snap['steps'])} 스텝)"
         ss.running = True
         return
     ss.live_shot = None
+    ss.live_cdp_ws = None
     # 완료 또는 오류 → 반영하고 종료
     if snap["status"] == "done" and snap["outcome"]:
         o = snap["outcome"]
@@ -498,10 +502,57 @@ def render_control():
                   help="진행 중 점검은 크롬 창을 닫거나 터미널에서 멈춰라")
 
 
+# 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 screencast 프레임을 캔버스에 그림
+_VIDEO_TMPL = """
+<div style="width:100%;height:470px;background:#000;border-radius:10px;overflow:hidden;
+     display:flex;align-items:center;justify-content:center;">
+  <img id="v" style="width:100%;height:100%;object-fit:contain;"/></div>
+<div id="s" style="font:11px -apple-system,sans-serif;color:#9a8f80;margin-top:6px;">영상 연결 중…</div>
+<script>
+(function(){
+  var WS="__WS__", HOST="__HOST__";
+  var img=document.getElementById('v'), st=document.getElementById('s');
+  var ws, idc=0, urls={}, casting={};
+  function send(sess,method,params){var m={id:++idc,method:method,params:params||{}};
+    if(sess)m.sessionId=sess; try{ws.send(JSON.stringify(m));}catch(e){}}
+  function preferred(){var k=Object.keys(urls);
+    for(var i=0;i<k.length;i++){if(HOST&&(urls[k[i]]||'').indexOf(HOST)>=0)return k[i];}
+    return k.length?k[k.length-1]:null;}
+  function start(){
+    ws=new WebSocket(WS);
+    ws.onopen=function(){st.textContent='실시간 영상 연결됨';
+      send(null,'Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:false,flatten:true});};
+    ws.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}
+      if(m.method==='Target.attachedToTarget'){var ti=m.params.targetInfo,sid=m.params.sessionId;
+        if(ti.type==='page'){urls[sid]=ti.url||'';send(sid,'Page.enable');
+          if(!casting[sid]){casting[sid]=1;
+            send(sid,'Page.startScreencast',{format:'jpeg',quality:60,everyNthFrame:1});}}}
+      else if(m.method==='Target.detachedFromTarget'){var s=m.params.sessionId;
+        delete urls[s];delete casting[s];}
+      else if(m.method==='Page.frameNavigated'){var f=m.params.frame;
+        if(f&&!f.parentId&&m.sessionId)urls[m.sessionId]=f.url;}
+      else if(m.method==='Page.screencastFrame'){
+        send(m.sessionId,'Page.ackScreencastFrame',{sessionId:m.params.sessionId});
+        var pref=preferred(); if(pref&&m.sessionId!==pref)return;
+        img.src='data:image/jpeg;base64,'+m.params.data;}
+    };
+    ws.onclose=function(){st.textContent='재연결 중…';setTimeout(start,1000);};
+    ws.onerror=function(){try{ws.close();}catch(e){}};
+  }
+  start();
+})();
+</script>
+"""
+
+
 def render_live():
     with st.container(border=True):
         st.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
-        if ss.live_shot:
+        if ss.active_scan and ss.live_cdp_ws:
+            # 실시간 영상(screencast)
+            html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
+            components.html(html, height=505)
+        elif ss.live_shot:
             # 실제 크롬 스크린샷을 16:9 박스에 표시 (뷰포트도 1280x720 로 고정됨 → 여백 없음)
             st.markdown(
                 f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
@@ -623,6 +674,7 @@ else:
 
 
 # ── 백그라운드 진단이 도는 동안 짧은 주기로 폴링(라이브 갱신) ──
+# 영상(screencast) 중엔 rerun 이 iframe 을 흔들지 않게 주기를 늘린다(영상은 자체 갱신).
 if ss.active_scan:
-    time.sleep(1.0)
+    time.sleep(3.0 if ss.live_cdp_ws else 1.0)
     st.rerun()

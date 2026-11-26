@@ -26,6 +26,9 @@ _EXTRA_FLAGS = [
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-popup-blocking",
+    # 브라우저(클라이언트)가 CDP ws 에 직접 붙어 실시간 영상(screencast)을 받게 허용.
+    # 로컬 전용 throwaway 크롬이라 * 허용(원격 공개 배포 시엔 조이거나 끌 것).
+    "--remote-allow-origins=*",
     "--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable",
 ]
 

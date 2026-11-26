@@ -26,7 +26,15 @@ def new_run(scan_id: str, code: str, target: str) -> None:
             "code": code,
             "target": target,
             "shot": None,          # 최신 크롬 스크린샷 (data URL)
+            "cdp_ws": None,        # 브라우저 CDP websocket URL (실시간 영상용)
         }
+
+
+def set_cdp_ws(scan_id: str, ws_url: str) -> None:
+    with _lock:
+        r = _runs.get(scan_id)
+        if r is not None:
+            r["cdp_ws"] = ws_url
 
 
 def add_step(scan_id: str, tag: str, text: str) -> None:
@@ -74,6 +82,7 @@ def snapshot(scan_id: str) -> dict | None:
             "code": r["code"],
             "target": r["target"],
             "shot": r["shot"],
+            "cdp_ws": r["cdp_ws"],
         }
 
 
