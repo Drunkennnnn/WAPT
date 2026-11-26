@@ -38,12 +38,19 @@ def free_port() -> int:
     return p
 
 
-def launch_chrome(port: int) -> subprocess.Popen:
-    """원격 디버깅 포트를 연 크롬을 띄운다(신선한 프로필, 헤드풀)."""
+def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
+    """원격 디버깅 포트를 연 크롬을 띄운다(신선한 프로필, 헤드풀).
+
+    proxy 를 주면 그 프록시(Burp)로 트래픽을 보내고 인증서 오류를 무시한다.
+    """
     exe = find_binary()
     udd = Path(tempfile.gettempdir()) / f"scan-chrome-{port}"
     args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={udd}",
-            *_EXTRA_FLAGS, "about:blank"]
+            *_EXTRA_FLAGS]
+    if proxy:
+        host = proxy.split("://", 1)[-1]   # http://127.0.0.1:8080 → 127.0.0.1:8080
+        args += [f"--proxy-server={host}", "--ignore-certificate-errors"]
+    args.append("about:blank")
     return subprocess.Popen(args)
 
 

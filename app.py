@@ -55,6 +55,7 @@ def init_state():
     ss.setdefault("live_fullscreen", False)  # 라이브 뷰 전체화면 보기
     ss.setdefault("live_browser", True)      # 콘솔이 크롬을 띄워 실시간 화면 보기
     ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
+    ss.setdefault("use_burp", False)         # 트래픽을 Burp 프록시로 보냄
 
 
 init_state()
@@ -160,6 +161,8 @@ def scan_options() -> dict:
         "block_destructive": ss.intensity != "공세적",  # 공세적일 때만 파괴적 행위 허용
         "block_out_of_scope": ss.safe_scope,
         "live_browser": ss.live_browser,
+        "use_burp": ss.use_burp,
+        "burp_proxy": config.get_settings().burp_proxy,
     }
 
 
@@ -365,6 +368,9 @@ def render_control():
         ss.live_browser = st.checkbox("실시간 화면 보기 (콘솔이 크롬을 띄움)",
                                       ss.live_browser,
                                       help="끄면 browser-use 가 자기 크롬을 띄움(화면 미표시)")
+        ss.use_burp = st.checkbox("Burp 경유 (트래픽을 프록시로)", ss.use_burp,
+                                  disabled=not ss.live_browser,
+                                  help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
 
         b1, b2 = st.columns([3, 1])
         if b1.button("▶ 진단 시작", use_container_width=True, type="primary",

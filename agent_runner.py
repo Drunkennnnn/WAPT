@@ -97,7 +97,8 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
         try:
             import live_browser
             port = live_browser.free_port()
-            chrome_proc = live_browser.launch_chrome(port)
+            proxy = options.get("burp_proxy") if options.get("use_burp") else None
+            chrome_proc = live_browser.launch_chrome(port, proxy=proxy)
             ws = live_browser.wait_ws(port)
             if ws:
                 options["_cdp_url"] = f"http://127.0.0.1:{port}"
