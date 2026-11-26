@@ -116,7 +116,8 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
     # 3) 태스크 — 주통기 하네스 프롬프트 + 대상 + 항목 (한 번에 한 항목)
     task = _build_task(target, item_code, options)
 
-    agent = Agent(task=task, llm=llm, browser=browser)
+    # highlight_actions: 에이전트가 클릭·입력하는 요소에 박스를 쳐서 관측을 쉽게 한다.
+    agent = Agent(task=task, llm=llm, browser=browser, highlight_actions=True)
     history = await agent.run(max_steps=max_rounds)
 
     return _history_to_outcome(history, target, item_code)
