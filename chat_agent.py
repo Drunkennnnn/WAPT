@@ -78,8 +78,20 @@ TOOLS = [
 ]
 
 
-def _system_prompt(items: list[dict]) -> str:
+def _system_prompt(items: list[dict], settings: dict | None = None) -> str:
     catalog = "\n".join(f"- {it['code']}: {it['name']}" for it in items)
+    ctx = ""
+    if settings:
+        ctx = (
+            "\n\n현재 콘솔 설정(제어·명령 패널에서 지정됨):\n"
+            f"- 대상 호스트: {settings.get('host')}\n"
+            f"- 진단 수준(강도): {settings.get('intensity')}\n"
+            f"- 순회 범위: {settings.get('scope_mode')}"
+            f"{(' — ' + settings['scope_focus']) if settings.get('scope_focus') else ''}\n"
+            f"- 선택된 항목: {settings.get('selected')}\n"
+            "→ 대상·강도·범위는 이 설정이 start_scan 에 자동 적용된다(네가 바꾸지 마라). "
+            "사용자가 점검할 항목을 명시하지 않으면 위 '선택된 항목'을 start_scan 으로 점검해라.\n"
+        )
     return (
         "너는 'JM컬렉션 웹 취약점 AI 자율진단 콘솔'의 운영 보조 에이전트다. "
         "팀이 허가받은 진단 대상에 대해 주통기(주요정보통신기반시설) 웹 항목 점검을 "
@@ -92,7 +104,9 @@ def _system_prompt(items: list[dict]) -> str:
         "- 진행 상황·결과 질문은 get_status 로 실제 값을 확인한 뒤 답한다. 결과를 지어내지 마라.\n"
         "- start_scan 결과의 demo 가 true 이면 더미 결과이니 '데모'임을 한 번 알린다. "
         "demo 가 false 이면 실제 진단 결과이므로 절대 데모라고 말하지 마라.\n"
-        "- 콘솔과 무관한 잡담엔 짧게 답하고, 할 수 있는 일을 한 줄로 안내한다.\n\n"
+        "- 이미지를 첨부하면 그 내용을 참고해 답하거나 점검에 반영한다.\n"
+        "- 콘솔과 무관한 잡담엔 짧게 답하고, 할 수 있는 일을 한 줄로 안내한다.\n"
+        f"{ctx}\n"
         f"주통기 항목 카탈로그 ({len(items)}개):\n{catalog}"
     )
 
@@ -104,20 +118,29 @@ def is_available() -> bool:
 def chat(user_text: str,
          history: list[dict],
          items: list[dict],
-         handlers: dict[str, Callable[..., dict]]) -> str:
+         handlers: dict[str, Callable[..., dict]],
+         settings: dict | None = None,
+         images: list[str] | None = None) -> str:
     """사용자 입력 한 건을 처리하고 어시스턴트 답변(문자열)을 돌려준다.
 
     history  : [{"role": "user"|"assistant", "content": str}, ...]  (이번 입력 제외)
     handlers : {"start_scan": fn(codes), "select_item": fn(code),
                 "get_status": fn(), "set_target": fn(host=None, env=None)}
+    settings : 현재 콘솔 설정(host/intensity/scope_mode/scope_focus/selected) — 프롬프트에 주입
+    images   : data URL(data:image/...;base64,...) 목록 — 이번 턴에만 첨부(비전 모델 필요)
     """
     s = get_settings()
     client = OpenAI(api_key=s.openrouter_api_key, base_url=s.openrouter_base_url)
 
-    messages = [{"role": "system", "content": _system_prompt(items)}]
+    messages = [{"role": "system", "content": _system_prompt(items, settings)}]
     messages += [{"role": m["role"], "content": m["content"]}
                  for m in history[-HISTORY_TURNS:]]
-    messages.append({"role": "user", "content": user_text})
+    if images:
+        content = [{"type": "text", "text": user_text or "(이미지 첨부)"}]
+        content += [{"type": "image_url", "image_url": {"url": u}} for u in images]
+        messages.append({"role": "user", "content": content})
+    else:
+        messages.append({"role": "user", "content": user_text})
 
     try:
         for _ in range(MAX_TOOL_ROUNDS):
