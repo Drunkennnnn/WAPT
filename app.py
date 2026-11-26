@@ -350,9 +350,42 @@ def handle_command(text: str) -> str:
 
 
 # ── 상단 바 ──────────────────────────────────────────────
+def render_crawl():
+    """사이트 크롤(URL 수집) 패널. 상단 '사이트 크롤' 팝오버에서 호출.
+
+    URL 을 미리 모아 에이전트가 그 페이지들을 우선 점검한다.
+    로그인 계정이 있으면 로그인한 상태로 크롤(로그인 뒤 페이지까지).
+    """
+    _has_login = bool(ss.login_id and ss.login_pw)
+    _crawl_label = "🕸 사이트 크롤 (로그인 후)" if _has_login else "🕸 사이트 크롤 (URL 수집)"
+    if st.button(_crawl_label, use_container_width=True):
+        proxy = config.get_settings().burp_proxy if ss.use_burp else None
+        login = ({"id": ss.login_id, "pw": ss.login_pw, "url": ss.login_url}
+                 if _has_login else None)
+        rep: dict = {}
+        with st.spinner("크롤 중…"):
+            ss.crawled_urls = crawler.crawl(f"http://{ss.host}/", max_pages=40,
+                                            proxy=proxy, login=login, report=rep)
+        st.success(f"{len(ss.crawled_urls)}개 페이지 수집"
+                   + (" (로그인 세션)" if _has_login else ""))
+        if rep.get("attempted"):
+            if rep.get("likely_success"):
+                st.caption(f"✅ 로그인 성공 추정 — 랜딩: {rep.get('landing')}")
+            else:
+                st.warning(f"⚠ 로그인 실패/미확인 — 랜딩: {rep.get('landing')}\n\n"
+                           f"({rep.get('note')}) 계정/로그인 URL을 확인하세요. "
+                           f"메뉴가 JS로 그려지면 수집이 적을 수 있습니다.")
+    if ss.crawled_urls:
+        with st.expander(f"수집 페이지 {len(ss.crawled_urls)}개"):
+            st.caption("  \n".join(ss.crawled_urls[:60]))
+        if st.button("수집 목록 비우기", use_container_width=True):
+            ss.crawled_urls = []
+            st.rerun()
+
+
 def render_header():
-    """상단 바: 제목 · 페이지 네비 · 진단설정/모델 팝오버(항상 보임) · 상태."""
-    top = st.columns([2.0, 1.0, 0.95, 0.95, 0.8])
+    """상단 바: 제목 · 페이지 네비 · 진단설정/크롤/모델 팝오버(항상 보임) · 상태."""
+    top = st.columns([1.7, 0.85, 0.95, 0.95, 0.95, 0.75])
     with top[0]:
         st.markdown(
             f"<div style='display:flex; align-items:center; gap:10px;'>"
@@ -369,10 +402,13 @@ def render_header():
         with st.popover("⚙ 진단 설정", use_container_width=True):
             render_control()
     with top[3]:
+        with st.popover("🕸 사이트 크롤", use_container_width=True):
+            render_crawl()
+    with top[4]:
         with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
                         use_container_width=True):
             render_settings()
-    with top[4]:
+    with top[5]:
         vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
         burp = ("<span class='pill'>Burp</span> " if ss.use_burp else "")
         st.markdown(
@@ -433,33 +469,6 @@ def render_control():
             ss.scope_focus = ""
             st.caption("사이트 전체 페이지·입력 포인트를 에이전트가 자율 순회")
 
-        # 사이트 크롤 — URL 을 미리 모아 에이전트가 그 페이지들을 우선 점검
-        # 로그인 계정이 있으면 로그인한 상태로 크롤(로그인 뒤 페이지까지)
-        _has_login = bool(ss.login_id and ss.login_pw)
-        _crawl_label = "🕸 사이트 크롤 (로그인 후)" if _has_login else "🕸 사이트 크롤 (URL 수집)"
-        if st.button(_crawl_label, use_container_width=True):
-            proxy = config.get_settings().burp_proxy if ss.use_burp else None
-            login = ({"id": ss.login_id, "pw": ss.login_pw, "url": ss.login_url}
-                     if _has_login else None)
-            rep: dict = {}
-            with st.spinner("크롤 중…"):
-                ss.crawled_urls = crawler.crawl(f"http://{ss.host}/", max_pages=40,
-                                                proxy=proxy, login=login, report=rep)
-            st.success(f"{len(ss.crawled_urls)}개 페이지 수집"
-                       + (" (로그인 세션)" if _has_login else ""))
-            if rep.get("attempted"):
-                if rep.get("likely_success"):
-                    st.caption(f"✅ 로그인 성공 추정 — 랜딩: {rep.get('landing')}")
-                else:
-                    st.warning(f"⚠ 로그인 실패/미확인 — 랜딩: {rep.get('landing')}\n\n"
-                               f"({rep.get('note')}) 계정/로그인 URL을 확인하세요. "
-                               f"메뉴가 JS로 그려지면 수집이 적을 수 있습니다.")
-        if ss.crawled_urls:
-            with st.expander(f"수집 페이지 {len(ss.crawled_urls)}개"):
-                st.caption("  \n".join(ss.crawled_urls[:60]))
-            if st.button("수집 목록 비우기", use_container_width=True):
-                ss.crawled_urls = []
-                st.rerun()
 
         ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500, ss.max_rounds,
                                    step=5)
