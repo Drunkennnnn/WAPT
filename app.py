@@ -359,7 +359,7 @@ def render_control():
         ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
 
         b1, b2 = st.columns([3, 1])
-        if b1.button("▶ 진단 시작", use_container_width=True,
+        if b1.button("▶ 진단 시작", use_container_width=True, type="primary",
                      disabled=bool(ss.active_scan)):
             sid = uuid.uuid4().hex
             scan_store.new_run(sid, ss.selected, ss.host)

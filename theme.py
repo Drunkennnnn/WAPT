@@ -53,9 +53,15 @@ def css() -> str:
   .pill-off {{ background:{BEIGE}; color:{MUTE}; font-size:12px; padding:3px 10px;
     border-radius:20px; }}
   /* Streamlit 기본 버튼을 토프로 */
-  .stButton > button {{ background:{TAUPE}; color:{CREAM}; border:none;
-    border-radius:8px; font-weight:500; }}
-  .stButton > button:hover {{ background:{TAUPE_D}; color:{CREAM}; }}
+  .stButton > button {{ background:{CARAMEL}; color:#fff; border:none;
+    border-radius:8px; font-weight:600; transition:filter .12s; }}
+  .stButton > button:hover:enabled {{ filter:brightness(1.10); color:#fff; }}
+  /* 주 CTA(진단 시작 등)는 더 또렷하게 */
+  .stButton > button[kind="primary"] {{ background:{CARAMEL}; color:#fff;
+    box-shadow:0 1px 3px rgba(61,43,31,.28); }}
+  /* 비활성은 확실히 연하게 — 활성과 구분 */
+  .stButton > button:disabled {{ background:{BEIGE}; color:{MUTE};
+    font-weight:500; box-shadow:none; cursor:not-allowed; }}
   /* 테두리 컨테이너를 베이지 패널로 */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
     background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
