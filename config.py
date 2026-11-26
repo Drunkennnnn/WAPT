@@ -22,10 +22,15 @@ class Settings:
     openrouter_base_url: str
     llm_model: str
     burp_proxy: str
+    browser_cdp_url: str
 
     @property
     def has_api_key(self) -> bool:
         return bool(self.openrouter_api_key)
+
+    @property
+    def has_cdp(self) -> bool:
+        return bool(self.browser_cdp_url)
 
 
 def get_settings() -> Settings:
@@ -34,6 +39,8 @@ def get_settings() -> Settings:
         openrouter_base_url=os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").strip(),
         llm_model=os.getenv("LLM_MODEL", "deepseek/deepseek-chat").strip(),
         burp_proxy=os.getenv("BURP_PROXY", "http://127.0.0.1:8080").strip(),
+        # Burp 경유로 미리 띄운 크롬에 붙을 CDP 주소. 비우면 로컬 크롬을 직접 띄운다(프록시 미경유).
+        browser_cdp_url=os.getenv("BROWSER_CDP_URL", "").strip(),
     )
 
 

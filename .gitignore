@@ -5,3 +5,6 @@ venv/
 .env
 .streamlit/secrets.toml
 
+# 주통기 원문(KISA 가이드) — 저작권/배포 판단 전까지 각자 로컬 보관
+주통기_2026_웹애플리케이션.json
+
