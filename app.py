@@ -51,6 +51,7 @@ def init_state():
     ss.setdefault("current_action", "대기 중")
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
+    ss.setdefault("live_fullscreen", False)  # 라이브 뷰 전체화면 보기
 
 
 init_state()
@@ -302,11 +303,7 @@ st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER}; margi
 
 
 # ── 3분할 ────────────────────────────────────────────────
-# 라이브 뷰를 맨 오른쪽에 둔다 — 가로로 키워도 옆 패널과 겹치지 않도록
-ctrl, result, live = st.columns([0.9, 1.0, 1.2], gap="medium")
-
-# 제어 · 명령
-with ctrl:
+def render_control():
     with st.container(border=True):
         st.markdown(theme.panel_label("제어 · 명령"), unsafe_allow_html=True)
         ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
@@ -365,16 +362,22 @@ with ctrl:
         b2.button("■", use_container_width=True, disabled=not ss.active_scan,
                   help="진행 중 점검은 크롬 창을 닫거나 터미널에서 멈춰라")
 
-# 라이브 뷰
-with live:
+
+def render_live(fullscreen: bool = False):
     with st.container(border=True):
-        st.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
+        head = st.columns([3, 1])
+        head[0].markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
+        if head[1].button("⤢ 닫기" if fullscreen else "⛶ 전체화면",
+                          use_container_width=True, key=f"fs_btn_{fullscreen}"):
+            ss.live_fullscreen = not fullscreen
+            st.rerun()
+        box_h = "72vh" if fullscreen else "150px"
         st.markdown(
             f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-            f" background:{theme.CREAM}; height:150px; min-height:90px; min-width:140px;"
-            f" max-width:90vw; resize:both; overflow:auto; display:flex; flex-direction:column;"
-            f" align-items:center; justify-content:center; gap:6px; color:{theme.MUTE};'"
-            f" title='오른쪽 아래 모서리를 드래그해 크기 조절'>"
+            f" background:{theme.CREAM}; height:{box_h}; min-height:90px;"
+            f" max-width:100%; resize:vertical; overflow:auto; display:flex;"
+            f" flex-direction:column; align-items:center; justify-content:center;"
+            f" gap:6px; color:{theme.MUTE};' title='아래 모서리를 드래그해 세로 크기 조절'>"
             f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
             f"<div style='font-size:11px; color:{theme.INK};'>{ss.current_action}</div>"
             f"</div>", unsafe_allow_html=True)
@@ -386,17 +389,30 @@ with live:
             f"<span>Burp 트래픽</span><span style='font-family:monospace;'>"
             f"요청 {ss.burp_count}</span></div>", unsafe_allow_html=True)
 
-# 결과
-with result:
+
+# 판정별 아이콘 (결과 토글 라벨용)
+_VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
+
+
+def render_results():
     with st.container(border=True):
         st.markdown(theme.panel_label("결과"), unsafe_allow_html=True)
-        if ss.selected in ss.results:
-            st.markdown(theme.verdict_card(ss.selected, CODES[ss.selected]["name"],
-                                           ss.results[ss.selected]),
-                        unsafe_allow_html=True)
+
+        # 점검된 항목을 토글(expander)로 — 접어두면 세로로 안 길어짐
+        scanned = [it for it in ITEMS if it["code"] in ss.results]
+        if scanned:
+            for it in scanned:
+                code = it["code"]
+                r = ss.results[code]
+                icon = _VERDICT_ICON.get(r["verdict"], "⚪")
+                with st.expander(f"{icon} {code} · {it['name']} — {r['verdict']}",
+                                 expanded=(code == ss.selected)):
+                    st.markdown(f"**엔드포인트** `{r['endpoint']}`")
+                    st.markdown(f"**근거** {r['evidence']}")
+                    st.markdown(f"**조치** {r['remediation']}")
         else:
             st.markdown(f"<div style='font-size:12px; color:{theme.MUTE};'>"
-                        f"선택 항목 점검 전 — 결과 없음</div>", unsafe_allow_html=True)
+                        f"점검 전 — 결과 없음</div>", unsafe_allow_html=True)
 
         st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
         st.markdown(f"<div style='font-size:11px; color:{theme.MUTE}; margin-bottom:6px;'>"
@@ -412,6 +428,18 @@ with result:
         g[0].markdown(theme.kpi("종합 등급", grade,
                       theme.VULN if vuln else theme.INK), unsafe_allow_html=True)
         g[1].markdown(theme.kpi("취약 항목", f"{vuln} / {done}"), unsafe_allow_html=True)
+
+
+if ss.live_fullscreen:
+    render_live(fullscreen=True)
+else:
+    ctrl, live, result = st.columns([0.9, 1.2, 1.0], gap="medium")
+    with ctrl:
+        render_control()
+    with live:
+        render_live()
+    with result:
+        render_results()
 
 
 # ── 채팅창 ───────────────────────────────────────────────
