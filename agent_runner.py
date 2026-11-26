@@ -82,13 +82,22 @@ def _real_scan(target: str, item_code: str, max_rounds: int, options: dict) -> d
 
 
 async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict) -> dict:
+    """browser-use 1.x(cdp-use 기반) API 로 한 항목을 점검한다.
+
+    1.x 로컬 브라우저는 프록시 옵션이 없다(소스: "local browsers use your network").
+    Burp 경유가 필요하면 크롬을 직접 Burp 프록시로 띄우고 CDP 로 붙는다:
+      chrome --proxy-server=127.0.0.1:8080 --ignore-certificate-errors \
+             --remote-debugging-port=9222 --user-data-dir=%TEMP%\\scan-chrome
+    그리고 .env 에 BROWSER_CDP_URL=http://127.0.0.1:9222 설정.
+    CDP 주소가 없으면 로컬 크롬을 직접 띄우되 프록시를 안 거친다(Burp 관측 불가).
+    """
     s = get_settings()
     try:
-        from browser_use import Agent, BrowserProfile, ChatOpenAI
+        from browser_use import Agent, Browser, ChatOpenAI
     except ImportError as e:
         raise RuntimeError(
-            "browser-use 가 설치되지 않았습니다. `pip install browser-use` 후 "
-            "`playwright install chromium` 을 실행하세요."
+            "browser-use 가 설치되지 않았습니다. `pip install browser-use` 를 실행하세요. "
+            "(1.x 는 playwright 가 아니라 설치된 Chrome 을 CDP 로 사용합니다.)"
         ) from e
 
     # 1) LLM — OpenRouter 의 DeepSeek (OpenAI 호환)
@@ -98,18 +107,16 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
         api_key=s.openrouter_api_key,
     )
 
-    # 2) 브라우저 — 헤드풀 크롬 + Burp 프록시 + Burp CA 로 인한 인증서 오류 무시
-    #    (운영자 PC 에 Burp CA 를 설치했다면 --ignore-certificate-errors 는 빼도 된다)
-    profile = BrowserProfile(
-        headless=False,
-        proxy={"server": s.burp_proxy},
-        args=["--ignore-certificate-errors"],
-    )
+    # 2) 브라우저 — Burp 경유 크롬(CDP)에 붙거나, 없으면 로컬 크롬을 직접 띄움
+    if s.has_cdp:
+        browser = Browser(cdp_url=s.browser_cdp_url)
+    else:
+        browser = Browser("chromium", headless=False)
 
     # 3) 태스크 — 주통기 하네스 프롬프트 + 대상 + 항목 (한 번에 한 항목)
     task = _build_task(target, item_code, options)
 
-    agent = Agent(task=task, llm=llm, browser_profile=profile)
+    agent = Agent(task=task, llm=llm, browser=browser)
     history = await agent.run(max_steps=max_rounds)
 
     return _history_to_outcome(history, target, item_code)
@@ -191,30 +198,27 @@ def _history_to_outcome(history, target: str, code: str) -> dict:
     history API 도 버전마다 다르다(final_result / model_actions / urls 등).
     없는 속성은 getattr 로 안전하게 건너뛴다.
     """
-    final_text = _safe_call(history, "final_result") or ""
+    final_text = str(_safe_call(history, "final_result") or "")
+    n_steps = _safe_call(history, "number_of_steps") or 0
+    errors = [e for e in (_safe_call(history, "errors") or []) if e]
 
     steps = []
-    actions = _safe_call(history, "model_actions") or []
-    for a in actions:
-        steps.append(("act", str(a)[:200]))
-    thoughts = _safe_call(history, "model_thoughts") or []
-    for t in thoughts:
-        steps.append(("think", str(t)[:200]))
+    if n_steps:
+        steps.append(("act", f"에이전트 {n_steps}스텝 수행 (행동·관찰은 Burp/브라우저에서 확인)"))
+    for e in errors:
+        steps.append(("obs", f"오류: {str(e)[:200]}"))
     if final_text:
-        steps.append(("verdict", str(final_text)[:300]))
+        steps.append(("verdict", final_text[:300]))
     if not steps:
-        steps = [("obs", "에이전트 실행 완료 — 상세 로그를 history 에서 추출하지 못함")]
-
-    urls = _safe_call(history, "urls") or []
-    endpoint = (urls[-1] if urls else f"http://{target}/")
+        steps = [("obs", "에이전트 실행 완료 — history 에서 상세를 추출하지 못함")]
 
     return {
         "steps": steps,
-        "burp_requests": len(actions),
-        "action": f"{code} 점검 완료",
+        "burp_requests": int(n_steps),   # 실제 Burp 요청 수는 Burp 에서 확인(스텝 수로 근사)
+        "action": f"{code} 점검 완료" + (" (오류 있음)" if errors else ""),
         "result": {
             "verdict": _parse_verdict(final_text),
-            "endpoint": _parse_field(final_text, "엔드포인트") or str(endpoint),
+            "endpoint": _parse_field(final_text, "엔드포인트") or f"http://{target}/",
             "evidence": _parse_field(final_text, "근거") or final_text or "(근거 없음)",
             "remediation": _parse_field(final_text, "조치") or "(조치 권고 없음)",
         },
