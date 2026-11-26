@@ -11,6 +11,7 @@ import streamlit as st
 
 import theme
 import agent_runner
+import chat_agent
 from jutonggi import load_items
 
 st.set_page_config(page_title="JM컬렉션 AI 자율진단 콘솔", layout="wide")
@@ -60,7 +61,71 @@ def run_scan(code: str):
     ss.running = False
 
 
+def status_summary() -> dict:
+    vuln = [c for c, r in ss.results.items() if r["verdict"] == "취약"]
+    return {
+        "host": ss.host,
+        "env": ss.env,
+        "selected": ss.selected,
+        "done": len(ss.results),
+        "total": len(ITEMS),
+        "vulnerable": vuln,
+        "results": {c: r["verdict"] for c, r in ss.results.items()},
+        "not_scanned": [it["code"] for it in ITEMS if it["code"] not in ss.results],
+    }
+
+
+# ── LLM 채팅이 호출하는 도구들 ────────────────────────────
+def tool_start_scan(codes: list) -> dict:
+    out, unknown = {}, []
+    for raw in codes:
+        code = str(raw).strip().upper()
+        if code not in CODES:
+            unknown.append(raw)
+            continue
+        ss.selected = CODES[code]["code"]
+        run_scan(ss.selected)
+        r = ss.results[ss.selected]
+        out[ss.selected] = {"name": CODES[code]["name"], "verdict": r["verdict"],
+                            "endpoint": r["endpoint"], "evidence": r["evidence"],
+                            "action": ss.current_action}
+    return {"scanned": out, "unknown_codes": unknown}
+
+
+def tool_select_item(code: str) -> dict:
+    c = str(code).strip().upper()
+    if c not in CODES:
+        return {"error": f"없는 항목 코드: {code}"}
+    ss.selected = CODES[c]["code"]
+    return {"selected": ss.selected, "name": CODES[c]["name"]}
+
+
+def tool_set_target(host: str | None = None, env: str | None = None) -> dict:
+    if host:
+        ss.host = host.strip()
+    if env in ("조치 전", "조치 후"):
+        ss.env = env
+    return {"host": ss.host, "env": ss.env}
+
+
+CHAT_HANDLERS = {
+    "start_scan": tool_start_scan,
+    "select_item": tool_select_item,
+    "get_status": status_summary,
+    "set_target": tool_set_target,
+}
+
+
+def handle_chat(text: str, history: list) -> str:
+    if chat_agent.is_available():
+        return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS)
+    # 키가 없으면 예전 규칙 기반 명령으로 대체
+    return handle_command(text) + (
+        "\n\n_LLM 대화를 쓰려면 `.env` 에 `OPENROUTER_API_KEY` 를 넣고 재시작해._")
+
+
 def handle_command(text: str) -> str:
+    """API 키가 없을 때 쓰는 규칙 기반 대체 명령."""
     t = text.strip()
     tokens = t.replace(",", " ").split()
     found = next((tok.upper() for tok in tokens if tok.upper() in CODES), None)
@@ -184,9 +249,11 @@ with st.container(border=True):
         with st.chat_message(m["role"]):
             st.markdown(m["content"])
 
-prompt = st.chat_input("명령 입력 — 예: SI ㄱ / FD 점검 / 상태")
+prompt = st.chat_input("자유롭게 말해 — 예: sql 인젝션 점검해줘 / 지금 어디까지 했어?")
 if prompt:
+    history = list(ss.messages)
     ss.messages.append({"role": "user", "content": prompt})
-    reply = handle_command(prompt)
+    with st.spinner("생각 중..."):
+        reply = handle_chat(prompt, history)
     ss.messages.append({"role": "assistant", "content": reply})
     st.rerun()
