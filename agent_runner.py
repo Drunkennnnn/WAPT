@@ -13,12 +13,13 @@ DEMO = False → _real_scan() 을 호출한다 (아직 미구현, 설계 메모�
 """
 
 import asyncio
+import os
 import re
-from urllib.parse import urlparse
 
 from config import get_settings, require_api_key
 
-DEMO = True
+# 기본은 데모(더미 데이터). 실제 진단을 켜려면 .env 에 DEMO=0 (또는 false/no/off).
+DEMO = os.getenv("DEMO", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def start_scan(target: str, item_code: str, max_rounds: int, options: dict) -> dict:
@@ -117,7 +118,10 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
     task = _build_task(target, item_code, options)
 
     # highlight_actions: 에이전트가 클릭·입력하는 요소에 박스를 쳐서 관측을 쉽게 한다.
-    agent = Agent(task=task, llm=llm, browser=browser, highlight_actions=True)
+    # judge=False: 실행 후 스크린샷을 비전 모델로 재판단하는 기능을 끈다.
+    #   (DeepSeek 은 OpenRouter 로 비전 요청 시 404 → 로그만 더러워지고 비치명적이라 끔)
+    agent = Agent(task=task, llm=llm, browser=browser,
+                  highlight_actions=True, judge=False)
     history = await agent.run(max_steps=max_rounds)
 
     return _history_to_outcome(history, target, item_code)
