@@ -90,24 +90,37 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
         bu_logger.setLevel(logging.INFO)
     bu_logger.addHandler(handler)
 
-    # 라이브 화면 보기: 우리가 크롬을 직접 띄우고 CDP 로 스크린샷·알림창 처리
+    # 크롬 연결: launch(콘솔이 새 창) | attach(기존 창에 붙음) | off(browser-use 기본)
     chrome_proc = live = None
     options = dict(options)
-    if options.get("live_browser") and not DEMO:
+    mode = options.get("chrome_mode", "launch")
+    if not DEMO and mode in ("launch", "attach"):
         try:
             import live_browser
-            port = live_browser.free_port()
-            proxy = options.get("burp_proxy") if options.get("use_burp") else None
-            chrome_proc = live_browser.launch_chrome(port, proxy=proxy)
-            ws = live_browser.wait_ws(port)
-            if ws:
-                options["_cdp_url"] = f"http://127.0.0.1:{port}"
-                live = live_browser.CDPLive(ws, scan_id)
-                import threading as _t
-                _t.Thread(target=live.run_forever, daemon=True).start()
-                scan_store.add_step(scan_id, "obs", f"라이브 크롬 연결 (CDP :{port})")
-            else:
-                scan_store.add_step(scan_id, "obs", "라이브 크롬 CDP 연결 실패 — 기본 모드로 진행")
+            import threading as _t
+            if mode == "attach":
+                cdp_url = (options.get("attach_cdp") or "http://127.0.0.1:9222").rstrip("/")
+                ws = live_browser.ws_from_cdp(cdp_url)
+                if ws:
+                    options["_cdp_url"] = cdp_url   # browser-use 가 기존 창에 붙음
+                    live = live_browser.CDPLive(ws, scan_id)
+                    _t.Thread(target=live.run_forever, daemon=True).start()
+                    scan_store.add_step(scan_id, "obs", f"기존 크롬에 연결 ({cdp_url})")
+                else:
+                    scan_store.add_step(scan_id, "obs",
+                        f"기존 크롬 연결 실패 — {cdp_url} 에 --remote-debugging-port 로 크롬이 떠 있나 확인")
+            else:  # launch
+                port = live_browser.free_port()
+                proxy = options.get("burp_proxy") if options.get("use_burp") else None
+                chrome_proc = live_browser.launch_chrome(port, proxy=proxy)
+                ws = live_browser.wait_ws(port)
+                if ws:
+                    options["_cdp_url"] = f"http://127.0.0.1:{port}"
+                    live = live_browser.CDPLive(ws, scan_id)
+                    _t.Thread(target=live.run_forever, daemon=True).start()
+                    scan_store.add_step(scan_id, "obs", f"라이브 크롬 띄움 (CDP :{port})")
+                else:
+                    scan_store.add_step(scan_id, "obs", "라이브 크롬 CDP 연결 실패 — 기본 모드로 진행")
         except Exception as e:
             scan_store.add_step(scan_id, "obs", f"라이브 크롬 준비 실패: {e}")
 

@@ -53,7 +53,8 @@ def init_state():
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
     ss.setdefault("live_fullscreen", False)  # 라이브 뷰 전체화면 보기
-    ss.setdefault("live_browser", True)      # 콘솔이 크롬을 띄워 실시간 화면 보기
+    ss.setdefault("chrome_mode", "launch")   # launch | attach | off
+    ss.setdefault("attach_cdp", "http://127.0.0.1:9222")  # 기존 크롬 CDP 주소
     ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
     ss.setdefault("use_burp", False)         # 트래픽을 Burp 프록시로 보냄
 
@@ -160,7 +161,8 @@ def scan_options() -> dict:
         "scope_focus": ss.scope_focus,
         "block_destructive": ss.intensity != "공세적",  # 공세적일 때만 파괴적 행위 허용
         "block_out_of_scope": ss.safe_scope,
-        "live_browser": ss.live_browser,
+        "chrome_mode": ss.chrome_mode,
+        "attach_cdp": ss.attach_cdp,
         "use_burp": ss.use_burp,
         "burp_proxy": config.get_settings().burp_proxy,
     }
@@ -365,12 +367,22 @@ def render_control():
 
         ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 60, ss.max_rounds)
         ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
-        ss.live_browser = st.checkbox("실시간 화면 보기 (콘솔이 크롬을 띄움)",
-                                      ss.live_browser,
-                                      help="끄면 browser-use 가 자기 크롬을 띄움(화면 미표시)")
-        ss.use_burp = st.checkbox("Burp 경유 (트래픽을 프록시로)", ss.use_burp,
-                                  disabled=not ss.live_browser,
-                                  help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
+        cmodes = {"콘솔이 새 창 (실시간 화면)": "launch",
+                  "기존 크롬에 연결 (내 창·로그인 유지)": "attach",
+                  "browser-use 기본 (화면 없음)": "off"}
+        clabels = list(cmodes)
+        cidx = [v for v in cmodes.values()].index(ss.chrome_mode)
+        csel = st.selectbox("크롬 실행 방식", clabels, index=cidx)
+        ss.chrome_mode = cmodes[csel]
+
+        if ss.chrome_mode == "attach":
+            ss.attach_cdp = st.text_input("기존 크롬 CDP 주소", ss.attach_cdp)
+            st.caption("먼저 크롬을 이렇게 띄우고 로그인해 두세요 (세션 유지):")
+            st.code('chrome.exe --remote-debugging-port=9222 '
+                    '--user-data-dir="%LOCALAPPDATA%\\scan-chrome"', language="text")
+        elif ss.chrome_mode == "launch":
+            ss.use_burp = st.checkbox("Burp 경유 (트래픽을 프록시로)", ss.use_burp,
+                                      help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
 
         b1, b2 = st.columns([3, 1])
         if b1.button("▶ 진단 시작", use_container_width=True, type="primary",
