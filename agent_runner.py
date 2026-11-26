@@ -239,6 +239,18 @@ _INTENSITY = {
 }
 
 
+def _login_rule(target: str, options: dict) -> str | None:
+    """로그인 계정이 주어지면 '먼저 로그인하라'는 지시를 만든다."""
+    uid = (options.get("login_id") or "").strip()
+    pw = options.get("login_pw") or ""
+    if not uid or not pw:
+        return None
+    url = (options.get("login_url") or "").strip()
+    where = f"로그인 페이지({url})" if url else "로그인 페이지를 찾아"
+    return (f"먼저 대상 사이트 {where}에서 아이디 '{uid}', 비밀번호 '{pw}' 로 로그인하라. "
+            "로그인에 성공한 상태에서 아래 작업을 수행한다.")
+
+
 def _build_free_task(target: str, task_text: str, options: dict) -> str:
     """운영자의 자유 지시(로그인·탐색·임의 시도 등)를 에이전트 지시문으로 만든다."""
     rules = [
@@ -248,6 +260,9 @@ def _build_free_task(target: str, task_text: str, options: dict) -> str:
         "지시를 그 사이트 안에서 수행하라. 로그인·폼 입력·페이지 이동 등 필요한 조작을 해도 된다.",
         _INTENSITY.get(options.get("intensity", "표준"), _INTENSITY["표준"]),
     ]
+    login = _login_rule(target, options)
+    if login:
+        rules.insert(3, login)
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 도메인·호스트엔 요청하지 마라.")
     rules.append("끝나면 수행한 내용과 결과를 한국어로 간단히 요약하라.")
@@ -275,6 +290,9 @@ def _build_task(target: str, code: str, options: dict) -> str:
         f"점검 항목: [{code}] {name} — 이 항목 하나만 점검한다.",
         "모든 트래픽은 설정된 프록시(Burp)를 경유한다. 프록시/브라우저 설정은 바꾸지 마라.",
     ]
+    login = _login_rule(target, options)
+    if login:
+        rules.append(login)
     if item:
         rules.append(_item_briefing(item))
 
