@@ -268,6 +268,22 @@ def tool_set_target(host: str | None = None, env: str | None = None) -> dict:
     return {"host": ss.host, "env": ss.env}
 
 
+def tool_explain_result(code: str) -> dict:
+    """저장된 진단 결과(판단·근거·조치)를 돌려준다. 채팅이 근거를 요약·설명하는 근거 자료."""
+    c = str(code).strip().upper()
+    if c not in CODES:
+        return {"error": f"없는 항목 코드: {code}"}
+    ss.selected = CODES[c]["code"]
+    r = ss.results.get(c)
+    if not r:
+        return {"scanned": False, "code": c, "name": CODES[c]["name"],
+                "note": "아직 점검되지 않음 — '진단 설정' 패널에서 먼저 점검 필요"}
+    return {"scanned": True, "demo": agent_runner.DEMO, "code": c,
+            "name": CODES[c]["name"], "verdict": r["verdict"],
+            "endpoint": r["endpoint"], "evidence": r["evidence"],
+            "remediation": r["remediation"]}
+
+
 def tool_run_task(task: str) -> dict:
     """자유 지시를 브라우저 에이전트로 백그라운드 실행(라이브 뷰 표시)."""
     if ss.active_scan:
@@ -285,8 +301,7 @@ def tool_run_task(task: str) -> dict:
 
 
 CHAT_HANDLERS = {
-    "run_task": tool_run_task,
-    "start_scan": tool_start_scan,
+    "explain_result": tool_explain_result,
     "select_item": tool_select_item,
     "get_status": status_summary,
     "set_target": tool_set_target,
@@ -537,7 +552,7 @@ def render_chat():
                 f"{done}/{len(ITEMS)}</div>", unsafe_allow_html=True)
 
     submitted = st.chat_input(
-        "자유롭게 말해 — 예: sql 인젝션 점검해줘 / 로그인하고 XSS 시도해봐",
+        "sql 인젝션 결과 자세히 알려줘",
         accept_file=True, file_type=["png", "jpg", "jpeg", "webp", "gif"])
     if submitted:
         text = getattr(submitted, "text", submitted) or ""
