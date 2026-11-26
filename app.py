@@ -487,21 +487,6 @@ def render_live(fullscreen: bool = False):
 _VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
 
 
-def render_progress_mini():
-    """콘솔용 간단 진행 표시 (등급·취약·진행 그리드)."""
-    with st.container(border=True):
-        done = len(ss.results)
-        vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
-        g = st.columns(3)
-        g[0].markdown(theme.kpi("종합 등급", compute_grade(ss.results),
-                      theme.VULN if vuln else theme.INK), unsafe_allow_html=True)
-        g[1].markdown(theme.kpi("취약", f"{vuln}"), unsafe_allow_html=True)
-        g[2].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
-        st.markdown(theme.progress_grid(ITEMS, ss.results, ss.selected, ss.running),
-                    unsafe_allow_html=True)
-        st.caption("자세한 결과는 상단 '결과' 페이지에서 확인")
-
-
 def render_results_page():
     """결과 전용 페이지 — 요약 + 항목별 상세."""
     done = len(ss.results)
@@ -519,9 +504,6 @@ def render_results_page():
         k[2].markdown(theme.kpi("추가확인", f"{review}", theme.CARAMEL), unsafe_allow_html=True)
         k[3].markdown(theme.kpi("양호", f"{good}", theme.GOOD), unsafe_allow_html=True)
         k[4].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
-        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
-        st.markdown(theme.progress_grid(ITEMS, ss.results, ss.selected, ss.running),
-                    unsafe_allow_html=True)
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
 
@@ -549,16 +531,27 @@ def render_results_page():
 
 def render_chat():
     with st.container(border=True):
-        st.markdown(theme.panel_label("명령 채팅"), unsafe_allow_html=True)
+        st.markdown(theme.panel_label("명령 · 제어"), unsafe_allow_html=True)
         for m in ss.messages[-8:]:
             with st.chat_message(m["role"]):
                 st.markdown(m["content"])
-        # 모델·API 토글 — 채팅 입력창 바로 위 (클로드식)
-        bar = st.columns([1, 3])
+        # 하단 바: 진단 설정 / 모델 팝오버 + 상태 (채팅 입력창 바로 위)
+        bar = st.columns([1.1, 1, 1.5])
         with bar[0]:
+            with st.popover("⚙ 진단 설정", use_container_width=True):
+                render_control()
+        with bar[1]:
             with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
                             use_container_width=True):
                 render_settings()
+        with bar[2]:
+            done = len(ss.results)
+            vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
+            st.markdown(
+                f"<div style='text-align:right; color:{theme.MUTE}; font-size:12px;"
+                f" padding-top:7px;'>등급 <b style='color:{theme.INK};'>"
+                f"{compute_grade(ss.results)}</b> · 취약 {vuln} · 진행 "
+                f"{done}/{len(ITEMS)}</div>", unsafe_allow_html=True)
 
     submitted = st.chat_input(
         "자유롭게 말해 — 예: sql 인젝션 점검해줘 / 로그인하고 XSS 시도해봐",
@@ -586,14 +579,9 @@ if ss.live_fullscreen:
 elif ss.page == "결과":
     render_results_page()
 else:
-    ctrl, live = st.columns([0.85, 1.6], gap="medium")
-    with ctrl:
-        render_control()
-        st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
-        render_progress_mini()
-    with live:
-        render_live()
-    st.markdown("<div style='height:16px;'></div>", unsafe_allow_html=True)
+    # 위: 라이브 뷰(전체 폭) / 아래: 명령·제어 통합 바
+    render_live()
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     render_chat()
 
 
