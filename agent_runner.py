@@ -121,10 +121,14 @@ def _build_task(target: str, code: str, options: dict) -> str:
     항목의 상세 criteria/remediation 이 주통기 JSON 에 있으면 그걸 근거로 쓰도록
     load_items() 가 코드·명칭을 제공한다(상세는 아직 코드/명칭만 로드).
     """
-    from jutonggi import load_items
+    from jutonggi import load_item, load_items
 
-    name = next((it["name"] for it in load_items()
-                 if it["code"].upper() == code.upper()), code)
+    item = load_item(code)
+    if item:
+        name = item.get("name", code)
+    else:  # JSON 없으면 요약 목록에서 명칭만
+        name = next((it["name"] for it in load_items()
+                     if it["code"].upper() == code.upper()), code)
 
     rules = [
         "너는 '진단 허가를 받은' 대상에 대해서만 점검을 수행하는 웹 취약점 진단 에이전트다.",
@@ -132,6 +136,8 @@ def _build_task(target: str, code: str, options: dict) -> str:
         f"점검 항목: [{code}] {name} — 이 항목 하나만 점검한다.",
         "모든 트래픽은 설정된 프록시(Burp)를 경유한다. 프록시/브라우저 설정은 바꾸지 마라.",
     ]
+    if item:
+        rules.append(_item_briefing(item))
     if options.get("block_destructive", True):
         rules.append("DROP/DELETE/UPDATE 등 데이터를 파괴·변경하는 행위는 절대 하지 마라. "
                      "읽기 전용으로 취약 여부만 '증명'할 수 있는 최소한의 입력만 사용한다.")
@@ -139,11 +145,40 @@ def _build_task(target: str, code: str, options: dict) -> str:
         rules.append(f"대상 호스트({target}) 밖의 어떤 도메인·호스트에도 요청하지 마라.")
     rules += [
         "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
+        "판단은 반드시 위 criteria(양호/취약 기준)에 대조해서 내린다.",
         "마지막에 반드시 아래 형식으로 결론을 한 줄로 명시한다:",
         "  판단: <양호|취약|추가확인> / 엔드포인트: <URL> / 근거: <criteria 대조 근거> "
         "/ 조치: <remediation 권고>",
     ]
     return "\n".join(rules)
+
+
+def _item_briefing(item: dict) -> str:
+    """주통기 항목의 점검 기준·방법을 에이전트가 쓸 수 있게 간추린다.
+
+    거대한 remediation_methods 코드 예시는 넣지 않는다(토큰 절약). 판단에 필요한
+    criteria·check_methods·remediation_summary 만 넣는다.
+    """
+    lines = ["\n[주통기 점검 기준]"]
+    ov = item.get("overview") or {}
+    if ov.get("check_content"):
+        lines.append(f"· 점검 내용: {ov['check_content']}")
+    crit = item.get("criteria") or {}
+    if crit.get("good"):
+        lines.append(f"· 양호 기준: {crit['good']}")
+    if crit.get("vulnerable"):
+        lines.append(f"· 취약 기준: {crit['vulnerable']}")
+    methods = item.get("check_methods") or []
+    if methods:
+        lines.append("· 점검 방법:")
+        for m in methods:
+            subj = f"({m['subject']}) " if m.get("subject") else ""
+            text = " ".join((m.get("text") or "").split())  # 줄바꿈/들여쓰기 정리
+            if text:
+                lines.append(f"  - {subj}{text[:500]}")
+    if item.get("remediation_summary"):
+        lines.append(f"· 조치 요약: {item['remediation_summary']}")
+    return "\n".join(lines)
 
 
 # ── history → 대시보드 계약 변환 ─────────────────────────
