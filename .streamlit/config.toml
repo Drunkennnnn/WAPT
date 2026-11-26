@@ -1,0 +1,8 @@
+# 발표자료(33기 4조) 스타일에 맞춘 기본 테마
+[theme]
+base = "light"
+primaryColor = "#7A7066"            # 토프 — 버튼·포커스
+backgroundColor = "#FCFAF5"         # 크림 바탕
+secondaryBackgroundColor = "#F4EEE4" # 베이지 패널
+textColor = "#3D2B1F"               # 에스프레소 본문
+font = "sans serif"
