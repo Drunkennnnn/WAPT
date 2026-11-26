@@ -362,8 +362,10 @@ with live:
         st.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
         st.markdown(
             f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-            f" background:{theme.CREAM}; height:150px; display:flex; flex-direction:column;"
-            f" align-items:center; justify-content:center; gap:6px; color:{theme.MUTE};'>"
+            f" background:{theme.CREAM}; height:150px; min-height:90px; min-width:140px;"
+            f" resize:both; overflow:auto; display:flex; flex-direction:column;"
+            f" align-items:center; justify-content:center; gap:6px; color:{theme.MUTE};'"
+            f" title='오른쪽 아래 모서리를 드래그해 크기 조절'>"
             f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
             f"<div style='font-size:11px; color:{theme.INK};'>{ss.current_action}</div>"
             f"</div>", unsafe_allow_html=True)
