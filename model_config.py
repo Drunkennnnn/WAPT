@@ -12,11 +12,12 @@ _ENV = Path(__file__).parent / ".env"
 
 # 모델 목록을 못 불러왔을 때 쓰는 기본 후보 (OpenRouter 모델 id)
 CURATED = [
-    "deepseek/deepseek-chat",
-    "deepseek/deepseek-r1",
-    "anthropic/claude-3.5-sonnet",
+    "openai/gpt-4o-mini",          # browser-use 구동 권장(저렴+tool/코드모드 안정). 기본값.
     "openai/gpt-4o",
+    "anthropic/claude-3.5-sonnet",
     "google/gemini-2.0-flash-001",
+    "deepseek/deepseek-chat",      # 저렴하나 browser-use 코드모드를 못 몰아 2스텝에 멈춤(비권장)
+    "deepseek/deepseek-r1",
 ]
 
 
