@@ -89,7 +89,8 @@ def tool_start_scan(codes: list) -> dict:
         out[ss.selected] = {"name": CODES[code]["name"], "verdict": r["verdict"],
                             "endpoint": r["endpoint"], "evidence": r["evidence"],
                             "action": ss.current_action}
-    return {"scanned": out, "unknown_codes": unknown}
+    # demo=True 면 더미 결과, False 면 실제 진단. 채팅 LLM 이 데모 여부를 이걸로 판단한다.
+    return {"scanned": out, "unknown_codes": unknown, "demo": agent_runner.DEMO}
 
 
 def tool_select_item(code: str) -> dict:
