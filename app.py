@@ -441,11 +441,19 @@ def render_control():
             proxy = config.get_settings().burp_proxy if ss.use_burp else None
             login = ({"id": ss.login_id, "pw": ss.login_pw, "url": ss.login_url}
                      if _has_login else None)
+            rep: dict = {}
             with st.spinner("크롤 중…"):
-                ss.crawled_urls = crawler.crawl(f"http://{ss.host}/",
-                                                max_pages=40, proxy=proxy, login=login)
+                ss.crawled_urls = crawler.crawl(f"http://{ss.host}/", max_pages=40,
+                                                proxy=proxy, login=login, report=rep)
             st.success(f"{len(ss.crawled_urls)}개 페이지 수집"
                        + (" (로그인 세션)" if _has_login else ""))
+            if rep.get("attempted"):
+                if rep.get("likely_success"):
+                    st.caption(f"✅ 로그인 성공 추정 — 랜딩: {rep.get('landing')}")
+                else:
+                    st.warning(f"⚠ 로그인 실패/미확인 — 랜딩: {rep.get('landing')}\n\n"
+                               f"({rep.get('note')}) 계정/로그인 URL을 확인하세요. "
+                               f"메뉴가 JS로 그려지면 수집이 적을 수 있습니다.")
         if ss.crawled_urls:
             with st.expander(f"수집 페이지 {len(ss.crawled_urls)}개"):
                 st.caption("  \n".join(ss.crawled_urls[:60]))
