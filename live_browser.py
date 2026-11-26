@@ -29,6 +29,38 @@ _EXTRA_FLAGS = [
     "--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable",
 ]
 
+# 에이전트의 클릭·포커스·입력 지점을 가짜 커서 + 하이라이트로 보여주는 오버레이.
+# 모든 페이지에 주입한다(실제 크롬 창과 라이브 스크린샷 둘 다에 보임).
+_CURSOR_JS = r"""
+(function(){
+  if (window.__scanCursor) return; window.__scanCursor = 1;
+  var c = document.createElement('div');
+  c.style.cssText = 'position:fixed;z-index:2147483647;width:22px;height:22px;'
+    + 'border:3px solid #C8822E;border-radius:50%;background:rgba(200,130,46,.25);'
+    + 'pointer-events:none;transition:left .12s,top .12s;transform:translate(-50%,-50%);'
+    + 'left:-100px;top:-100px;box-shadow:0 0 0 2px #fff';
+  (function add(){ document.body ? document.body.appendChild(c) : requestAnimationFrame(add); })();
+  function moveTo(x,y){ c.style.left=x+'px'; c.style.top=y+'px'; }
+  function flash(el){ try{ var r=el.getBoundingClientRect();
+    moveTo(r.left+r.width/2, r.top+r.height/2);
+    var o=el.style.outline, f=el.style.outlineOffset;
+    el.style.outline='2px solid #C8822E'; el.style.outlineOffset='1px';
+    setTimeout(function(){ el.style.outline=o; el.style.outlineOffset=f; }, 650);
+  }catch(e){} }
+  function ripple(x,y){ var r=document.createElement('div');
+    r.style.cssText='position:fixed;z-index:2147483646;left:'+x+'px;top:'+y+'px;width:12px;'
+      +'height:12px;border:2px solid #C8822E;border-radius:50%;pointer-events:none;'
+      +'transform:translate(-50%,-50%);transition:all .5s;opacity:1';
+    if(document.body){ document.body.appendChild(r);
+      requestAnimationFrame(function(){ r.style.width='46px'; r.style.height='46px'; r.style.opacity='0'; });
+      setTimeout(function(){ r.remove(); }, 520); } }
+  document.addEventListener('mousedown', function(e){ moveTo(e.clientX,e.clientY); ripple(e.clientX,e.clientY); }, true);
+  document.addEventListener('click',   function(e){ e.target&&e.target.getBoundingClientRect&&flash(e.target); }, true);
+  document.addEventListener('focusin', function(e){ e.target&&e.target.getBoundingClientRect&&flash(e.target); }, true);
+  document.addEventListener('input',   function(e){ e.target&&e.target.getBoundingClientRect&&flash(e.target); }, true);
+})();
+"""
+
 
 def free_port() -> int:
     s = socket.socket()
@@ -170,6 +202,11 @@ class CDPLive:
                     self._sessions.append(sid)
                     self._urls[sid] = ti.get("url", "")
                     await self._send_nowait(sid, "Page.enable")
+                    # 커서·하이라이트 오버레이 주입 (새 문서 + 현재 문서)
+                    await self._send_nowait(sid, "Page.addScriptToEvaluateOnNewDocument",
+                                            {"source": _CURSOR_JS})
+                    await self._send_nowait(sid, "Runtime.evaluate",
+                                            {"expression": _CURSOR_JS})
                     # 뷰포트를 16:9(1280x720)로 고정 → 스크린샷에 좌우 검은 여백이 안 생긴다.
                     await self._send_nowait(sid, "Emulation.setDeviceMetricsOverride",
                         {"width": 1280, "height": 720, "deviceScaleFactor": 1,
