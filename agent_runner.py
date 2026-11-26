@@ -12,6 +12,8 @@ DEMO = False → _real_scan() 을 호출한다 (아직 미구현, 설계 메모�
 ────────────────────────────────────────────────────────────
 """
 
+from config import get_settings, require_api_key
+
 DEMO = True
 
 
@@ -76,6 +78,10 @@ def _real_scan(target: str, item_code: str, max_rounds: int, options: dict) -> d
 
     실제 공격 트래픽을 대상에 보내는 것은 이 에이전트(사용자 실행)가 하는 일이다.
     """
+    settings = get_settings()
+    require_api_key()  # 키 없으면 여기서 바로 에러
+    # TODO: settings.openrouter_api_key / openrouter_base_url / llm_model / burp_proxy 로
+    #       browser-use Agent 구성
     raise NotImplementedError(
         "실제 진단 미구현. agent_runner._real_scan 에 browser-use + DeepSeek + Burp "
         "연결을 넣고 DEMO=False 로 바꿔라. (설계 메모는 이 함수 docstring 참고)"

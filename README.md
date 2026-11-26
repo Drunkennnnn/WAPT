@@ -8,8 +8,12 @@
 
 ```
 pip install -r requirements.txt
+copy .env.example .env      # 그리고 .env 에 OPENROUTER_API_KEY 채우기
 streamlit run app.py
 ```
+
+설정값은 `config.py` 가 `.env`(또는 OS 환경변수)에서 읽는다:
+`OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `LLM_MODEL`, `BURP_PROXY`.
 
 지금은 **더미 데이터**로 UI 가 돈다. 좌측에서 항목 고르고 `▶ 진단 시작`,
 또는 하단 채팅창에 `SI ㄱ` 처럼 명령하면 결과 패널·진행 그리드가 채워진다.
