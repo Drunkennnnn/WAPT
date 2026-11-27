@@ -40,14 +40,6 @@ def start_scan(target: str, item_code: str, max_rounds: int, options: dict) -> d
     """
     if DEMO:
         return _demo_outcome(target, item_code)
-    # 결정적 항목은 스크립트로 즉시 점검(자유지시·force_llm 이면 제외)
-    if not options.get("free_task") and not options.get("force_llm"):
-        try:
-            import checks
-            if checks.is_scriptable(item_code):
-                return checks.run(item_code, target, options)
-        except Exception:
-            pass   # 스크립트 경로 실패 시 LLM 으로 폴백
     return _real_scan(target, item_code, max_rounds, options)
 
 
@@ -92,23 +84,6 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
     """
     import scan_store
     options = dict(options)
-    # 결정적 스크립트 항목이면 브라우저/LLM 없이 HTTP 로 즉시 점검(빠르고 재현성 100%).
-    # 진행 스텝은 scan_store 로 흘려 대시보드에 실시간 표시한다(브라우저 없으니 라이브 영상은 없음).
-    if not DEMO and not options.get("free_task") and not options.get("force_llm"):
-        try:
-            import checks
-            script = checks.is_scriptable(item_code)
-        except Exception:
-            script = False
-        if script:
-            try:
-                outcome = checks.run(item_code, target, options,
-                                     add_step=lambda t, x: scan_store.add_step(scan_id, t, x))
-                scan_store.set_done(scan_id, outcome)
-            except Exception as e:
-                scan_store.set_error(scan_id, f"{type(e).__name__}: {e}")
-            return
-
     handler = _StoreLogHandler(scan_id)
     bu_logger = logging.getLogger("browser_use")
     # browser-use 가 이 로거 레벨을 WARNING 으로 올려도 스텝(INFO)을 받도록 보장
