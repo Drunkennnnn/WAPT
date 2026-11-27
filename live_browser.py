@@ -107,7 +107,15 @@ def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
         host = proxy.split("://", 1)[-1]   # http://127.0.0.1:8080 → 127.0.0.1:8080
         args += [f"--proxy-server={host}", "--ignore-certificate-errors"]
     args.append("about:blank")
-    return subprocess.Popen(args)
+    # 크롬을 Streamlit 콘솔에서 떼어낸다(Windows):
+    #   - DETACHED_PROCESS: 부모 콘솔을 상속/점유하지 않음 → 새 콘솔도 안 뜨고,
+    #     크롬 기동/종료 때 포커스가 콘솔로 튕겨 올라오지 않는다(창이 위로 뜨는 현상 방지).
+    #   - CREATE_NEW_PROCESS_GROUP: 콘솔 Ctrl 신호가 크롬으로 전파되지 않게.
+    kw = {}
+    if hasattr(subprocess, "DETACHED_PROCESS"):   # win32
+        kw["creationflags"] = (subprocess.DETACHED_PROCESS
+                               | subprocess.CREATE_NEW_PROCESS_GROUP)
+    return subprocess.Popen(args, **kw)
 
 
 def wait_ws(port: int, timeout: float = 25) -> str | None:
