@@ -57,6 +57,7 @@ class Context:
     points: list["InputPoint"] = field(default_factory=list)
     item: dict | None = None                     # 주통기 항목 상세
     req_count: int = 0
+    txns: list = field(default_factory=list)     # 증적용 요청/응답 보관(requests.Response)
     _log = None                                  # add_step 콜백
 
     def log(self, tag: str, text: str) -> None:
@@ -79,9 +80,16 @@ class Context:
         kw.setdefault("allow_redirects", True)
         self.req_count += 1
         try:
-            return self.session.request(method, url, **kw)
+            resp = self.session.request(method, url, **kw)
         except Exception:
             return None
+        # 증적용: 보낸 요청/받은 응답을 보관(최대 400건). 보고서 req/resp 원문에 쓴다.
+        try:
+            if len(self.txns) < 400:
+                self.txns.append(resp)
+        except Exception:
+            pass
+        return resp
 
 
 @dataclass
@@ -263,6 +271,50 @@ def snippet(text: str, around: str, span: int = 70) -> str:
         return text[:span].replace("\n", " ")
     s = max(0, i - span // 2)
     return text[s:i + len(around) + span // 2].replace("\n", " ").strip()
+
+
+_SKIP_HDR = {"cookie", "authorization"}   # 민감 헤더는 증적에서 마스킹
+
+
+def dump_http(resp, body_limit: int = 1500) -> tuple[str, str]:
+    """requests.Response → (요청 원문, 응답 원문) 읽기 좋은 텍스트로 덤프한다.
+
+    증적(Evidence)으로 보고서에 그대로 넣을 수 있게 HTTP 메시지 형식으로 만든다.
+    쿠키·인증 헤더는 값 마스킹한다.
+    """
+    if resp is None:
+        return "", ""
+    req = getattr(resp, "request", None)
+    # ── 요청 ──
+    lines = []
+    if req is not None:
+        from urllib.parse import urlparse
+        pu = urlparse(req.url)
+        path = pu.path + (("?" + pu.query) if pu.query else "")
+        lines.append(f"{req.method} {path or '/'} HTTP/1.1")
+        lines.append(f"Host: {pu.netloc}")
+        for k, v in (req.headers or {}).items():
+            if k.lower() == "host":
+                continue
+            if k.lower() in _SKIP_HDR:
+                v = "<마스킹>"
+            lines.append(f"{k}: {v}")
+        body = req.body
+        if isinstance(body, bytes):
+            body = body.decode("utf-8", "replace")
+        if body:
+            lines.append("")
+            lines.append(str(body)[:body_limit])
+    req_text = "\n".join(lines)
+    # ── 응답 ──
+    rlines = [f"HTTP/1.1 {resp.status_code} {getattr(resp, 'reason', '') or ''}".rstrip()]
+    for k, v in (resp.headers or {}).items():
+        if k.lower() == "set-cookie":
+            v = v.split("=", 1)[0] + "=<마스킹>"
+        rlines.append(f"{k}: {v}")
+    rlines.append("")
+    rlines.append((resp.text or "")[:body_limit])
+    return req_text, "\n".join(rlines)
 
 
 # ── 결과 집계 → 대시보드 계약 ────────────────────────────
