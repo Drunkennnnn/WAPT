@@ -8,9 +8,13 @@ agent_runner.py 한 곳에만 넣으면 된다 (DEMO=False). 이 대시보드는
 패널'일 뿐, 진단 자체는 수행하지 않는다.
 """
 import base64
+import csv
+import io
+import json
 import threading
 import time
 import uuid
+from datetime import datetime
 
 import streamlit as st
 
@@ -645,6 +649,55 @@ def render_live():
 # 판정별 아이콘 (결과 토글 라벨용)
 _VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
 
+# 결과 내보내기 컬럼 순서(JSON rows·CSV 공용)
+_EXPORT_FIELDS = ("code", "name", "verdict", "endpoint", "evidence", "remediation")
+
+
+def _result_rows() -> list[dict]:
+    """ss.results 를 코드·명칭이 붙은 행 목록으로 만든다(취약→추가확인→양호 순)."""
+    name_of = {it["code"]: it["name"] for it in ITEMS}
+    order = {"취약": 0, "추가확인": 1, "양호": 2}
+    rows = []
+    for code, r in ss.results.items():
+        rows.append({
+            "code": code,
+            "name": name_of.get(code, code),
+            "verdict": r.get("verdict", ""),
+            "endpoint": r.get("endpoint", ""),
+            "evidence": r.get("evidence", ""),
+            "remediation": r.get("remediation", ""),
+        })
+    rows.sort(key=lambda x: order.get(x["verdict"], 3))
+    return rows
+
+
+def _results_json() -> bytes:
+    """결과 전체를 JSON 바이트로 직렬화한다(메타데이터 + 행 목록)."""
+    rows = _result_rows()
+    payload = {
+        "target": f"http://{ss.host}/",
+        "env": ss.env,
+        "exported_at": datetime.now().isoformat(timespec="seconds"),
+        "summary": {
+            "total": len(rows),
+            "취약": sum(1 for x in rows if x["verdict"] == "취약"),
+            "추가확인": sum(1 for x in rows if x["verdict"] == "추가확인"),
+            "양호": sum(1 for x in rows if x["verdict"] == "양호"),
+        },
+        "results": rows,
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def _results_csv() -> bytes:
+    """결과 행 목록을 CSV 바이트로 만든다(Excel 한글 대비 UTF-8 BOM)."""
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=_EXPORT_FIELDS)
+    w.writeheader()
+    for row in _result_rows():
+        w.writerow(row)
+    return buf.getvalue().encode("utf-8-sig")
+
 
 def render_results_page():
     """결과 전용 페이지 — 요약 + 항목별 상세."""
@@ -664,6 +717,18 @@ def render_results_page():
         k[3].markdown(theme.kpi("양호", f"{good}", theme.GOOD), unsafe_allow_html=True)
         k[4].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
         st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
+
+        # 결과 내보내기(JSON·CSV) — 토큰 없이 ss.results 직렬화만 수행
+        _stamp = datetime.now().strftime("%Y%m%d_%H%M")
+        d1, d2, _sp = st.columns([1, 1, 3])
+        d1.download_button("⬇ JSON 내보내기", data=_results_json(),
+                           file_name=f"jm_results_{_stamp}.json",
+                           mime="application/json",
+                           use_container_width=True, disabled=(done == 0))
+        d2.download_button("⬇ CSV 내보내기", data=_results_csv(),
+                           file_name=f"jm_results_{_stamp}.csv",
+                           mime="text/csv",
+                           use_container_width=True, disabled=(done == 0))
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
 
