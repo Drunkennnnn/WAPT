@@ -21,6 +21,16 @@ from config import get_settings, require_api_key
 # 기본은 데모(더미 데이터). 실제 진단을 켜려면 .env 에 DEMO=0 (또는 false/no/off).
 DEMO = os.getenv("DEMO", "1").strip().lower() not in ("0", "false", "no", "off")
 
+# 프로세스 시작 시 1회: 이전 실행에서 남은 임시 크롬 프로필을 일괄 청소한다.
+# (비정상 종료로 TEMP 에 scan-chrome-* 가 쌓여 디스크를 채우는 걸 막는다)
+try:
+    import live_browser as _lb
+    _swept = _lb.sweep_profiles()
+    if _swept:
+        print(f"[cleanup] 남은 임시 크롬 프로필 {_swept}개 정리")
+except Exception:
+    pass
+
 
 def start_scan(target: str, item_code: str, max_rounds: int, options: dict) -> dict:
     """한 항목을 점검하고 결과(dict)를 돌려준다.
@@ -47,11 +57,111 @@ def start_scan(target: str, item_code: str, max_rounds: int, options: dict) -> d
 import logging  # noqa: E402  (라이브 러너에서만 쓰는 지역적 의존)
 
 
+# 공격 페이로드 흔적 — 이게 코드에 보이면 '공격 시도'로 표시(우선순위 최상).
+_ATTACK_MARKS = (
+    "' or ", "'or", "\" or ", " or 1=1", "1=1", "union select", "' and ",
+    "<script", "onerror=", "onload=", "javascript:", "alert(", "../", "..%2f",
+    "..\\", "%00", "; ls", "| ls", "&&", "sleep(", "waitfor delay", "benchmark(",
+    "etc/passwd", "cmd.exe", "{{", "${",
+)
+
+
+def _short_url(u: str) -> str:
+    """http://host/a/b.do?x=1 → /a/b.do (사람이 보기 쉽게 경로만)."""
+    try:
+        from urllib.parse import urlparse
+        p = urlparse(u)
+        path = p.path or "/"
+        return path + ("?…" if p.query else "")
+    except Exception:
+        return u[:60]
+
+
+def _describe_code(code: str) -> str:
+    """에이전트가 실행한 한 줄 코드를, 무엇을 하는지 한국어 설명으로 바꾼다.
+
+    print(...)/변수대입으로 감싸여 있어도 안쪽의 '의미 있는 호출'을 찾아 설명한다.
+    못 알아보면 코드 앞부분을 짧게 돌려준다(그래도 원문보다는 짧게).
+    """
+    low = code.lower()
+
+    # 0) 공격 페이로드가 섞여 있으면 최우선으로 '공격 시도'
+    if any(mk in low for mk in _ATTACK_MARKS):
+        return "🔺 페이로드 입력·전송 (공격 시도)"
+
+    # 1) 브라우저 조작(눈에 보이는 행동)
+    m = re.search(r"goto_url\(\s*['\"]([^'\"]+)['\"]", code)
+    if m:
+        return f"페이지 이동 → {_short_url(m.group(1))}"
+    if "new_tab(" in low:
+        return "새 탭 열기"
+    m = re.search(r"(?:click_sel|click)\(\s*['\"]([^'\"]+)['\"]", code)
+    if m:
+        return f"클릭 → {m.group(1)}"
+    m = re.search(r"type_text\(\s*['\"]([^'\"]*)['\"]\s*,\s*['\"]([^'\"]*)['\"]", code)
+    if m:
+        val = m.group(2)
+        return f"입력 → '{val[:40]}'" if val else f"입력칸 작성 → {m.group(1)}"
+    if "type_text(" in low:
+        return "입력칸에 값 타이핑"
+    if re.search(r"\.submit\(|requestsubmit|form\.submit", low):
+        return "폼(양식) 전송"
+
+    # 2) CDP / 네트워크·쿠키·저장소 조회
+    if "getallcookies" in low or "cookie" in low:
+        return "쿠키 수집·확인"
+    if "cdp('network" in low or 'cdp("network' in low:
+        return "네트워크 정보 조회"
+    if "cdp('storage" in low or "localstorage" in low or "sessionstorage" in low:
+        return "브라우저 저장소 확인"
+    if "cdp('page" in low or 'cdp("page' in low:
+        return "페이지 제어(CDP)"
+    if "cdp(" in low:
+        return "브라우저 제어(CDP)"
+
+    # 3) 페이지에서 정보 긁기(jse 안쪽 패턴으로 구분)
+    if "queryselectorall('form'" in low or 'queryselectorall("form"' in low \
+            or "'form')" in low:
+        return "폼(입력 양식) 목록 수집"
+    if "queryselectorall('a'" in low or 'queryselectorall("a"' in low:
+        return "페이지 내 링크 수집"
+    if "queryselectorall('input'" in low or 'queryselectorall("input"' in low:
+        return "입력칸(input) 수집"
+    if "innertext" in low or "body.innertext" in low or "textcontent" in low:
+        return "페이지 본문 읽기"
+    if "page_info()" in low and "url" in low:
+        return "현재 페이지 주소 확인"
+    if "page_info()" in low:
+        return "페이지 상태 확인"
+    if "jse(" in low:
+        return "페이지에서 정보 추출"
+
+    # 4) 잡일(준비·확인용 출력) — 숨기진 않고 조용히 표시
+    if re.match(r"^(import|from)\s", low):
+        return "준비(도구 로드)"
+    if re.search(r"^\w+\s*=\s*\[", code):          # pages = [...] 같은 목록 정리
+        return "점검 대상 목록 정리"
+    if low.startswith("print("):
+        return "중간 결과 확인"
+
+    # 5) 못 알아본 코드 — 짧게만
+    return "분석 중 … " + code[:48]
+
+
+def _humanize_step(msg: str) -> str:
+    """'step N: <코드>' 로그를 '스텝 N · <한국어 설명>' 으로 바꾼다."""
+    m = re.match(r"step\s+(\d+)\s*:\s*(.*)", msg, re.I | re.S)
+    if not m:
+        return msg[:120]
+    return f"스텝 {m.group(1)} · {_describe_code(m.group(2).strip())}"
+
+
 class _StoreLogHandler(logging.Handler):
     """browser-use 가 매 스텝 찍는 INFO 로그를 공유 store 로 흘린다.
 
     browser-use 1.x 의 라이브 방식: 'browser_use' 로거에 핸들러를 달면
     각 스텝이 한 줄씩 들어온다(소스 _LIVE 설명). 그걸 파싱해 scan_store 에 넣는다.
+    모델이 쓴 코드 원문 대신 '무엇을 하는지'를 한국어로 번역해 넣는다(_humanize_step).
     """
 
     def __init__(self, scan_id: str):
@@ -69,7 +179,7 @@ class _StoreLogHandler(logging.Handler):
                 return
             low = msg.lower()
             if low.startswith("step "):
-                scan_store.add_step(self.scan_id, "act", msg[:300])
+                scan_store.add_step(self.scan_id, "act", _humanize_step(msg))
             elif "completed in" in low and "step" in low:
                 scan_store.add_step(self.scan_id, "obs", msg[:200])
         except Exception:
@@ -138,6 +248,11 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
         if chrome_proc:
             try:
                 chrome_proc.terminate()
+            except Exception:
+                pass
+            # 임시 크롬 프로필 삭제(안 지우면 TEMP 에 쌓여 디스크를 채움)
+            try:
+                live_browser.cleanup_profile(chrome_proc)
             except Exception:
                 pass
 

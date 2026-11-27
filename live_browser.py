@@ -115,7 +115,48 @@ def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
     if hasattr(subprocess, "DETACHED_PROCESS"):   # win32
         kw["creationflags"] = (subprocess.DETACHED_PROCESS
                                | subprocess.CREATE_NEW_PROCESS_GROUP)
-    return subprocess.Popen(args, **kw)
+    proc = subprocess.Popen(args, **kw)
+    # 스캔이 끝나면 지울 수 있게 임시 프로필 경로를 프로세스에 달아둔다.
+    # (안 지우면 TEMP 에 수십 개씩 쌓여 디스크를 채운다 — cleanup_profile 참고)
+    proc._scan_udd = str(udd)
+    return proc
+
+
+def cleanup_profile(proc) -> None:
+    """launch_chrome 가 만든 임시 크롬 프로필 폴더를 지운다(종료 후 호출).
+
+    크롬이 파일 잠금을 풀 시간을 잠깐 준 뒤 삭제한다. 잠긴 파일이 남아도
+    무시(ignore_errors)하고 넘어간다 — 다음 기회(앱 시작 시 일괄 청소)에 지워진다.
+    """
+    udd = getattr(proc, "_scan_udd", None)
+    if not udd:
+        return
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+    import shutil
+    shutil.rmtree(udd, ignore_errors=True)
+
+
+def sweep_profiles(keep_live: bool = True) -> int:
+    """TEMP 에 남은 scan-chrome-* 임시 프로필을 일괄 청소한다(앱 시작 시 호출).
+
+    이전 실행에서 비정상 종료돼 남은 프로필을 치운다. 삭제된 개수를 돌려준다.
+    현재 떠 있는 크롬이 물고 있는 폴더는 잠겨서 안 지워지는데, 그건 그냥 건너뛴다.
+    """
+    base = Path(tempfile.gettempdir())
+    import shutil
+    n = 0
+    for d in base.glob("scan-chrome-*"):
+        try:
+            before = d.exists()
+            shutil.rmtree(d, ignore_errors=True)
+            if before and not d.exists():
+                n += 1
+        except Exception:
+            pass
+    return n
 
 
 def wait_ws(port: int, timeout: float = 25) -> str | None:
