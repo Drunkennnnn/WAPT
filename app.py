@@ -58,6 +58,7 @@ def init_state():
     ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
+    ss.setdefault("usage_info", None)       # OpenRouter 키 사용량·잔여 크레딧 조회 결과
     ss.setdefault("crawled_urls", [])        # 크롤러가 수집한 점검 대상 URL
     ss.setdefault("login_id", "")            # 대상 사이트 로그인 계정 (세션 보관)
     ss.setdefault("login_pw", "")
@@ -160,6 +161,47 @@ def render_settings():
         if persist_model:
             model_config.save_to_env(LLM_MODEL=model_sel)
         st.rerun()
+
+    st.divider()
+    _render_usage(s)
+
+
+def _render_usage(s):
+    """OpenRouter 키의 사용량·잔여 크레딧 패널 (settings 팝오버 하단)."""
+    st.caption("💳 API 사용량 (OpenRouter)")
+    if not s.has_api_key:
+        st.caption("키가 없어 조회할 수 없습니다.")
+        return
+    if st.button("사용량 새로고침", use_container_width=True, key="refresh_usage"):
+        try:
+            with st.spinner("조회 중…"):
+                ss.usage_info = model_config.fetch_usage(
+                    s.openrouter_api_key, s.openrouter_base_url)
+        except Exception as e:
+            ss.usage_info = None
+            st.error(f"조회 실패: {type(e).__name__} — {e}")
+
+    info = ss.get("usage_info")
+    if not info:
+        st.caption("‘사용량 새로고침’을 눌러 현재 사용액·잔여 크레딧을 확인하세요.")
+        return
+
+    used = info.get("usage")
+    limit = info.get("limit")
+    remaining = info.get("limit_remaining")
+    c1, c2 = st.columns(2)
+    c1.metric("사용액", f"${used:.4f}" if isinstance(used, (int, float)) else "—")
+    if isinstance(remaining, (int, float)):
+        c2.metric("잔여 크레딧", f"${remaining:.4f}")
+    elif isinstance(limit, (int, float)):
+        c2.metric("잔여 크레딧", "—")
+    else:
+        c2.metric("한도", "무제한(계정 잔액까지)")
+    if isinstance(limit, (int, float)):
+        st.caption(f"키 한도: ${limit:.2f}")
+    if info.get("is_free_tier"):
+        st.caption("무료 등급 키입니다.")
+    st.caption("※ 전체 내역은 openrouter.ai/activity 에서 확인하세요.")
 
 
 # 진단 대상 프리셋 (사용자/관리자 사이트)

@@ -55,3 +55,29 @@ def fetch_models(api_key: str, base_url: str) -> list[str]:
 
     client = OpenAI(api_key=api_key, base_url=base_url)
     return sorted({m.id for m in client.models.list().data})
+
+
+def fetch_usage(api_key: str, base_url: str) -> dict:
+    """OpenRouter 키의 사용량·한도를 조회한다.
+
+    GET {base_url}/key 는 아래 형태를 돌려준다(필드는 계정에 따라 일부 없음):
+      {"data": {"usage": 1.23, "limit": 10, "limit_remaining": 8.77,
+                "is_free_tier": false, "label": "..."}}
+    - usage: 지금까지 쓴 금액(USD)
+    - limit: 키에 걸린 한도(없으면 None = 무제한/계정 잔액까지)
+    - limit_remaining: 남은 금액(한도가 있을 때)
+    반환: {usage, limit, limit_remaining, is_free_tier, label} (숫자는 float 또는 None)
+    """
+    import requests
+
+    url = base_url.rstrip("/") + "/key"
+    r = requests.get(url, headers={"Authorization": f"Bearer {api_key}"}, timeout=10)
+    r.raise_for_status()
+    data = (r.json() or {}).get("data", {}) or {}
+    return {
+        "usage": data.get("usage"),
+        "limit": data.get("limit"),
+        "limit_remaining": data.get("limit_remaining"),
+        "is_free_tier": data.get("is_free_tier"),
+        "label": data.get("label"),
+    }
