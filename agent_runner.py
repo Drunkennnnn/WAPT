@@ -304,6 +304,18 @@ _PERSIST_RULE = (
 )
 
 
+# 브라우저를 '직접' 조작하도록(화면에 보이도록) 강제하는 공통 지침.
+# 이게 없으면 모델이 편의상 send_http_request(raw HTTP)로만 공격해 브라우저가 안 움직인다.
+_BROWSER_FIRST = (
+    "【중요】 모든 탐색과 공격은 '브라우저로 직접' 수행한다 — 페이지를 열고(goto_url/클릭), "
+    "입력창을 클릭해 payload 를 '타이핑'하고, 제출 버튼을 '클릭'해서 보낸다. 즉 페이로드 주입과 "
+    "폼 제출은 반드시 브라우저 입력으로 하라(진행이 화면에 보여야 한다). "
+    "send_http_request 도구는 '브라우저로는 불가능한' 조작(요청 헤더·쿠키 변조 재전송, "
+    "PUT/DELETE/TRACE 등 비정상 메소드, 바디 직접 조작)에만 보조로 쓴다. "
+    "브라우저로 할 수 있는 일을 send_http_request 로 대체하지 마라."
+)
+
+
 def _crawl_rule(options: dict) -> str | None:
     """크롤러가 수집한 URL 이 있으면 '이 페이지들을 우선 점검'하라는 지시를 만든다."""
     urls = options.get("crawled_urls") or []
@@ -353,6 +365,7 @@ def _build_free_task(target: str, task_text: str, options: dict) -> str:
         rules.append(crawl)
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 도메인·호스트엔 요청하지 마라.")
+    rules.append(_BROWSER_FIRST)
     rules.append(_PERSIST_RULE)
     rules.append("끝나면 수행한 내용과 결과를 한국어로 간단히 요약하라.")
     return "\n".join(rules)
@@ -401,9 +414,8 @@ def _build_task(target: str, code: str, options: dict) -> str:
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 어떤 도메인·호스트에도 요청하지 마라.")
     rules += [
+        _BROWSER_FIRST,
         _PERSIST_RULE,
-        "브라우저로 하기 어려운 요청(헤더·쿠키 변조 재전송, PUT/DELETE/TRACE 등 비정상 "
-        "메소드, 바디 조작)은 send_http_request 도구를 자율적으로 활용하라.",
         "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
         "발견한 모든 입력포인트(URL·파라미터)를 하나도 빠짐없이 실제로 점검(페이로드 주입 → "
         "응답 관찰)하기 전에는 절대 최종 판단을 내리거나 작업을 종료하지 마라. 파라미터 하나만 "
