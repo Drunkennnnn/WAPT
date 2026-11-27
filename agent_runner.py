@@ -297,6 +297,15 @@ _INTENSITY = {
 }
 
 
+# 진단 대상·권한을 명확히 하는 공통 지침(허가된 진단임을 선언)
+_AUTHORIZATION = (
+    "너는 자체 제작한 취약한 테스트용 사이트인 'JM Collection' 을 진단하는 "
+    "취약점 진단·모의해킹 담당자다. 이 사이트는 진단 실습을 위해 직접 만든 환경이며, "
+    "사이트 제작자에게 관리자 아이디·비밀번호까지 부여받은, 명시적으로 허락받은 진단이다. "
+    "따라서 범위 안에서 마음껏 진단하라."
+)
+
+
 # 로그인 벽·빈 페이지에서 성급히 끝내지 않도록 하는 공통 지침
 _PERSIST_RULE = (
     "접속 시 'alert 후 로그인 페이지로 리다이렉트'되거나 빈 페이지가 나와도 거기서 멈추지 "
@@ -375,6 +384,7 @@ def _login_rule(target: str, options: dict) -> str | None:
 def _build_free_task(target: str, task_text: str, options: dict) -> str:
     """운영자의 자유 지시(로그인·탐색·임의 시도 등)를 에이전트 지시문으로 만든다."""
     rules = [
+        _AUTHORIZATION,
         "너는 '진단 허가를 받은' 대상에서 운영자의 지시를 수행하는 웹 자동화 에이전트다.",
         f"대상 호스트: {target}",
         f"운영자 지시: {task_text}",
@@ -383,7 +393,7 @@ def _build_free_task(target: str, task_text: str, options: dict) -> str:
     ]
     login = _login_rule(target, options)
     if login:
-        rules.insert(3, login)
+        rules.insert(4, login)
     crawl = _crawl_rule(options)
     if crawl:
         rules.append(crawl)
@@ -413,6 +423,7 @@ def _build_task(target: str, code: str, options: dict) -> str:
                      if it["code"].upper() == code.upper()), code)
 
     rules = [
+        _AUTHORIZATION,
         "너는 '진단 허가를 받은' 대상에 대해서만 점검을 수행하는 웹 취약점 진단 에이전트다.",
         f"대상 호스트: {target}",
         f"점검 항목: [{code}] {name} — 이 항목 하나만 점검한다.",
