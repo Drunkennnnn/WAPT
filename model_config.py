@@ -12,12 +12,13 @@ _ENV = Path(__file__).parent / ".env"
 
 # 모델 목록을 못 불러왔을 때 쓰는 기본 후보 (OpenRouter 모델 id)
 CURATED = [
-    "google/gemini-2.5-flash",     # 추천 기본값: 빠름(최단 실측)+vision+추론 강함, 폼 탐색 정확.
-    "openai/gpt-4.1-mini",         # 빠르고 준수. gemini 대안.
+    "deepseek/deepseek-v4.1-flash", # 기본값: 브라우저 구동 OK(실측), 저렴. 스텝당은 다소 느림.
+    "google/gemini-2.5-flash",     # 가장 빠름(최단 실측)+vision, 폼 탐색 정확.
+    "openai/gpt-4.1-mini",         # 빠르고 준수.
     "openai/gpt-4o-mini",          # 더 저렴하나 탐색이 얕음.
-    "anthropic/claude-sonnet-4.5", # 공격 추론 깊이 우선(느리고 비쌈). claude-3.5 는 OpenRouter 은퇴.
+    "anthropic/claude-sonnet-4.5", # 공격 추론 깊이 우선(느리고 비쌈).
     "openai/gpt-4.1",              # 최대 깊이(가장 느리고 비쌈).
-    "deepseek/deepseek-chat",      # browser-use 코드모드를 못 몰아 2스텝에 멈춤(비권장).
+    "deepseek/deepseek-chat",      # 구(v3): browser-use 코드모드를 못 몰아 2스텝에 멈춤(비권장).
 ]
 
 
