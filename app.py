@@ -18,6 +18,7 @@ import theme
 import agent_runner
 import chat_agent
 import scan_store
+import state_store
 import config
 import model_config
 import crawler
@@ -41,8 +42,10 @@ GO_WORDS = ("ㄱ", "ㄱㄱ", "go", "GO", "시작", "점검", "ㅅㅈ")
 # ── 세션 상태 ────────────────────────────────────────────
 def init_state():
     ss = st.session_state
-    ss.setdefault("env", "조치 전")
-    ss.setdefault("host", "54.116.236.139")
+    # 저장된 진단 기록 복원 (새로고침해도 결과 유지)
+    saved = state_store.load()
+    ss.setdefault("env", saved.get("env", "조치 전"))
+    ss.setdefault("host", saved.get("host", "54.116.236.139"))
     ss.setdefault("selected", ITEMS[0]["code"])
     ss.setdefault("max_rounds", 25)
     ss.setdefault("safe_scope", True)
@@ -51,10 +54,12 @@ def init_state():
     ss.setdefault("scope_focus", "")             # 특정 구역 집중 시 자유 설명
     ss.setdefault("running", False)
     ss.setdefault("messages", [])          # 채팅
-    ss.setdefault("steps", [])             # 라이브 스텝 로그
-    ss.setdefault("burp_count", 0)
-    ss.setdefault("results", {})           # {code: {verdict, endpoint, evidence, remediation}}
-    ss.setdefault("current_action", "대기 중")
+    # steps 는 저장 시 튜플이 리스트로 변환됨 → 튜플로 되돌려 일관되게 사용
+    ss.setdefault("steps", [tuple(s) if isinstance(s, list) else s
+                            for s in saved.get("steps", [])])
+    ss.setdefault("burp_count", saved.get("burp_count", 0))
+    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, endpoint, evidence, remediation}}
+    ss.setdefault("current_action", saved.get("current_action", "대기 중"))
     ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
@@ -111,6 +116,7 @@ def sync_active_scan():
     scan_store.clear(ss.active_scan)
     ss.active_scan = None
     ss.running = False
+    state_store.save(ss)   # 완료/오류 결과를 파일에 저장 → 새로고침해도 유지
 
 
 sync_active_scan()
@@ -242,6 +248,7 @@ def run_scan(code: str):
     ss.current_action = outcome["action"]
     ss.results[code] = outcome["result"]
     ss.running = False
+    state_store.save(ss)   # 결과 저장 → 새로고침해도 유지
 
 
 def compute_grade(results: dict) -> str:
