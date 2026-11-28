@@ -634,7 +634,7 @@ def render_composer():
     with st.container(border=True):
         # ── 설정 7요소를 '한 줄'로: 대상·항목·범위·Burp·고급·진단시작·중지 ──
         #    각 칩은 짧은 라벨(선택값 요약)만, 긴 선택지·설명은 팝오버 안으로.
-        ch = st.columns([1.1, 1.1, 1.1, 0.8, 0.8, 1.3, 0.7])
+        ch = st.columns([1.1, 1.1, 1.1, 0.8, 0.8, 1.4])
         cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
         _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
         with ch[0].popover(f"대상 · {_tshort}", use_container_width=True):
@@ -667,16 +667,19 @@ def render_composer():
                     _advanced_panel()
             with t2:
                 render_crawl()
-        if ch[5].button("진단 시작", use_container_width=True, type="primary",
-                        disabled=bool(ss.active_scan)):
-            _start_scan_from_compose()
-            st.rerun()
-        if ch[6].button("중지", use_container_width=True, disabled=not ss.active_scan,
-                        help="진행 중인 진단을 중지합니다"):
-            scan_store.request_stop(ss.active_scan)
-            ss.scan_queue = []
-            ss.current_action = "진단 중지 중…"
-            st.rerun()
+        # 진단 시작/중지를 상태형 '단일 버튼'으로 — active_scan 여부로 토글
+        if ss.active_scan:
+            if ch[5].button("⏸ 중지", use_container_width=True,
+                            help="진행 중인 진단 중지(협조적 — 브라우저를 닫아 다음 "
+                                 "가능 지점에서 멈춥니다. 즉시 강제종료는 아님)"):
+                scan_store.request_stop(ss.active_scan)
+                ss.scan_queue = []
+                ss.current_action = "진단 중지 중…"
+                st.rerun()
+        else:
+            if ch[5].button("▶ 진단 시작", use_container_width=True, type="primary"):
+                _start_scan_from_compose()
+                st.rerun()
 
         # ── 대화 기록(박스 안 스크롤 — 설정 위로 안 올라가게) ──
         if ss.messages:
