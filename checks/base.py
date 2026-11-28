@@ -322,8 +322,7 @@ def aggregate(code: str, ctx: Context, findings: list[Finding],
               tested: str) -> dict:
     """Finding 들을 대시보드가 기대하는 outcome dict 로 합친다."""
     item = ctx.item or {}
-    remediation = (item.get("remediation_summary")
-                   or _default_remediation(code) or "(조치 권고 없음)")
+    remediation = remediation_for(code, item)
 
     worst = max(findings, key=lambda f: _RANK.get(f.verdict, 0), default=None)
     verdict = worst.verdict if worst else "양호"
@@ -386,3 +385,20 @@ def _default_remediation(code: str) -> str:
         "CF": "상태변경 요청에 CSRF 토큰을 적용하고 쿠키에 SameSite 를 설정한다.",
         "IS": "로그인 후 세션 ID 재발급, 충분한 엔트로피, 적절한 만료·무효화를 적용한다.",
     }.get(code.upper(), "")
+
+
+def remediation_for(code: str, item: dict | None = None) -> str:
+    """조치 문구를 '항상' 주통기 근거로 채운다(공란·"(조치 권고 없음)" 금지).
+
+    우선순위: ①주통기 항목 remediation_summary → ②_default_remediation(code)
+    → ③일반 문구. 어디서 왔는지 '근거'를 앞에 붙여 사용자가 출처를 알 수 있게 한다.
+    """
+    code = (code or "").upper()
+    item = item if item is not None else (load_item_meta(code) or {})
+    summary = (item.get("remediation_summary") or "").strip()
+    if summary:
+        return f"[{code}] 주통기 조치방법 근거 — {summary}"
+    d = (_default_remediation(code) or "").strip()
+    if d:
+        return f"[{code}] 기본 조치 기준 — {d}"
+    return "보안 설정·입력 검증·최소 권한 원칙을 적용해 해당 취약점을 제거한다."

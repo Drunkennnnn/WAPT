@@ -318,12 +318,25 @@ def _validate_findings(scan_id: str, outcome: dict, target: str,
         scan_store.add_step(scan_id, "act",
                             "검증 — 발견을 결정적으로 재전송해 재현 확인하는 중")
         _v.validate(code, findings, target, options, add_step=_add)
+        # 검증이 삽입위치(param)·엔드포인트를 결정적으로 백필했으니 표시용 정제도 일관 적용
+        for f in findings:
+            f["param"] = _clean_dash(_strip_tail(f.get("param", ""))) or "미상"
+            f["payload"] = _clean_dash(_strip_json_closer(f.get("payload", "")))
+            f["evidence"] = _strip_tail(f.get("evidence", ""))
         s = _v.summarize(findings)
         result["validation"] = s
-        if s["reproduced"] > 0:          # 재현된 발견이 있으면 신뢰도 보강
-            result["confidence"] = "높음"
+        # 판정(취약/추가확인)은 검증으로 '내리지 않는다'(안전쪽 유지). 신뢰도만 조정한다.
+        if s["reproduced"] > 0:
+            result["confidence"] = "높음"           # 재현된 발견이 있으면 보강
+        elif s["skipped"] > 0 and s["failed"] == 0:
+            # 전부 보류(재현 확정 못 함) — 증거가 있어도 '안전'으로 보이지 않게 판정은 유지,
+            # 신뢰도만 '낮음'으로 낮추고 보류 사유를 명시한다.
+            result["confidence"] = result.get("confidence") or "낮음"
+            s["note"] = (f"검증 타임아웃/보류 {s['skipped']}/총 {s['total']} — "
+                         f"재현 확정 못 함(판정 유지, 신뢰도 하향). 보류는 '안전' 아님.")
         scan_store.add_step(scan_id, "obs",
-            f"검증 완료 — 재현 {s['reproduced']} · 실패 {s['failed']} · 보류 {s['skipped']}")
+            f"검증 완료 — 재현 {s['reproduced']} · 실패 {s['failed']} · "
+            f"보류 {s['skipped']}(타임아웃 {s.get('timeouts', 0)})")
     except Exception as e:
         scan_store.add_step(scan_id, "obs",
             f"검증 실패(결과엔 영향 없음): {type(e).__name__}: {e}")
@@ -962,7 +975,7 @@ def _history_to_outcome(history, target: str, code: str, max_rounds: int = 0) ->
             "param": _clean_dash(_strip_tail(_parse_field(final_text, "삽입위치"))),
             "payload": _clean_dash(_strip_json_closer(_parse_field(final_text, "페이로드"))),
             "evidence": _strip_tail(_parse_field(final_text, "근거")) or final_text or "(근거 없음)",
-            "remediation": _strip_tail(_parse_field(final_text, "조치")) or "(조치 권고 없음)",
+            "remediation": _remediation_for(code, _strip_tail(_parse_field(final_text, "조치"))),
             "findings": _parse_findings(final_text),
         },
     }
@@ -1044,6 +1057,24 @@ def _parse_findings(text: str) -> list[dict]:
 def _parse_field(text: str, label: str) -> str:
     m = re.search(rf"{label}\s*[:：]\s*(.+?)(?:\s*/\s*\w+\s*[:：]|$)", text or "")
     return m.group(1).strip() if m else ""
+
+
+# 모델이 '조치 없음'류로 적는 값 — 폴백(주통기 근거)으로 대체할 신호
+_NO_REMED = {"", "-", "--", "없음", "n/a", "N/A", "해당없음", "해당 없음",
+             "(조치 권고 없음)", "조치 권고 없음"}
+
+
+def _remediation_for(code: str, parsed: str) -> str:
+    """조치를 '항상' 채운다: ①모델이 의미있게 적었으면 그대로 → ②주통기 remediation_summary
+    → ③_default_remediation → ④일반 문구(checks.base.remediation_for). 공란 금지."""
+    parsed = (parsed or "").strip()
+    if parsed and parsed not in _NO_REMED:
+        return parsed
+    try:
+        from checks.base import remediation_for
+        return remediation_for(code)
+    except Exception:
+        return "보안 설정·입력 검증·최소 권한 원칙을 적용해 해당 취약점을 제거한다."
 
 
 def _clean_dash(v: str) -> str:
