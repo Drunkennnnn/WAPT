@@ -270,6 +270,8 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
 
     try:
         outcome = start_scan(target, item_code, max_rounds, options)
+        # 검증 파이프라인 — LLM 발견을 '결정적으로 재전송'해 재현여부·실제 req/resp 를 붙인다
+        _validate_findings(scan_id, outcome, target, item_code, options)
         # 원문 증적 수집 — 결정적 체크로 '실제 요청/응답'을 캡처해 발견에 붙인다
         # (브라우저 스캔은 그대로 두고 그 위에 재현 가능한 와이어 증거를 얹는다)
         _attach_wire_evidence(scan_id, outcome, target, item_code, options)
@@ -290,6 +292,41 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
                 live_browser.cleanup_profile(chrome_proc)
             except Exception:
                 pass
+
+
+def _validate_findings(scan_id: str, outcome: dict, target: str,
+                       code: str, options: dict) -> None:
+    """[검증 파이프라인] LLM 발견을 '결정적으로 재전송'해 재현여부·실제 req/resp 를 붙인다.
+
+    프롬프트의 소프트 검증 지시를 대체한다(재현성 100%, 추가 LLM 비용 0). 각 finding 에
+    reproduced(True/False/None)·request·response 가 붙고, 재현된 발견이 있으면 신뢰도를
+    '높음'으로 보강한다. 실패해도 스캔 결과엔 영향 없음.
+    """
+    import scan_store
+    if DEMO:
+        return
+    result = (outcome or {}).get("result") or {}
+    findings = result.get("findings") or []
+    if not findings:
+        return
+
+    def _add(tag, text):
+        scan_store.add_step(scan_id, "act" if tag == "act" else "obs", text)
+
+    try:
+        import validate as _v
+        scan_store.add_step(scan_id, "act",
+                            "검증 — 발견을 결정적으로 재전송해 재현 확인하는 중")
+        _v.validate(code, findings, target, options, add_step=_add)
+        s = _v.summarize(findings)
+        result["validation"] = s
+        if s["reproduced"] > 0:          # 재현된 발견이 있으면 신뢰도 보강
+            result["confidence"] = "높음"
+        scan_store.add_step(scan_id, "obs",
+            f"검증 완료 — 재현 {s['reproduced']} · 실패 {s['failed']} · 보류 {s['skipped']}")
+    except Exception as e:
+        scan_store.add_step(scan_id, "obs",
+            f"검증 실패(결과엔 영향 없음): {type(e).__name__}: {e}")
 
 
 def _attach_wire_evidence(scan_id: str, outcome: dict, target: str,
@@ -555,13 +592,8 @@ _EVIDENCE_RULE = (
 # ── [Strix 모방] 독립 검증 · 신뢰도 · 변경 기록 ─────────────────────────
 # Strix 의 핵심 오탐 억제 장치를 프롬프트로 이식: ①발견과 '별개'로 재현 ②반증 시도
 # ③확신도 명시 ④스캔이 바꾼 데이터 기록(test-object registry).
-_VALIDATION_RULE = (
-    "【검증(필수)】 '취약'으로 올리기 전에, 취약을 만든 결정적 페이로드를 '한 번 더 독립적으로' "
-    "재현하라 — 정상 입력(baseline) 요청과 공격 요청을 '나란히' 보내 응답 차이(에러·지연·추출값· "
-    "상태코드)가 '재현 가능하게' 나타나는지 확인한다. 한 번만 성공하고 재현이 안 되거나, 관측 증거 "
-    "없이 추정만 있으면 '취약'이 아니라 '추가확인'으로 분류하라. 실제로 공격 요청과 비교 요청을 "
-    "보낸 뒤에만 판단한다(안 보냈으면 판단 금지)."
-)
+# (검증은 프롬프트 지시가 아니라 코드 파이프라인 단계로 옮겼다 — _validate_findings/validate.py.
+#  LLM 발견을 결정적으로 재전송해 재현여부·실제 req/resp 를 붙인다. 재현성 100%, LLM 비용 0.)
 _CONFIDENCE_RULE = (
     "【반증·신뢰도】 판단 전에 '이게 오탐일 가능성'을 한 번 따져보고(반증 시도), 그걸 배제한 근거를 "
     "근거란에 함께 적어라. 그리고 신뢰도를 명시한다: 높음=동작하는 재현/추출 증거 있음, "
@@ -825,7 +857,6 @@ def _build_task(target: str, code: str, options: dict) -> str:
         _PERSIST_RULE,
         _NONDESTRUCTIVE_RULE,
         _CHANGE_LOG_RULE,
-        _VALIDATION_RULE,
         _CONFIDENCE_RULE,
         _EVIDENCE_RULE,
         "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
