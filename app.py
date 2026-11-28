@@ -22,6 +22,7 @@ import agent_runner
 import chat_agent
 import scan_store
 import state_store
+import file_store
 import config
 import model_config
 import crawler
@@ -509,9 +510,33 @@ def render_crawl():
             st.rerun()
 
 
+def _go_page():
+    """사이드바 네비 콜백 — 위젯값(page_nav)을 ss.page 로 반영.
+
+    (key + on_change 로 단일화해야 default 와 외부 상태가 어긋나 전환이 튕기지 않는다.
+     선택이 해제되면 현재 페이지를 유지한다.)
+    """
+    if ss.page_nav:
+        ss.page = ss.page_nav
+    else:
+        ss.page_nav = ss.page
+
+
+def render_sidebar():
+    """좌측 사이드바 네비게이션: 진단 / 결과 / 파일."""
+    if "page_nav" not in ss:
+        ss.page_nav = ss.page
+    with st.sidebar:
+        st.markdown(
+            f"<div style='font-size:15px; font-weight:600; color:{theme.INK};"
+            f" margin:4px 0 10px;'>WAPT Console</div>", unsafe_allow_html=True)
+        st.radio("페이지", ["진단", "결과", "파일"], key="page_nav",
+                 on_change=_go_page, label_visibility="collapsed")
+
+
 def render_header():
-    """상단 바: 제목 · 페이지 네비 · 진단설정/크롤/모델 팝오버(항상 보임)."""
-    top = st.columns([2.2, 0.85, 0.95, 0.95, 0.95])
+    """상단 바: 제목 · 진단설정/크롤/모델 팝오버(항상 보임)."""
+    top = st.columns([2.6, 0.95, 0.95, 0.95])
     with top[0]:
         st.markdown(
             f"<div style='display:flex; align-items:center; gap:10px;'>"
@@ -519,31 +544,14 @@ def render_header():
             f"WAPT Console</span></div>",
             unsafe_allow_html=True)
     with top[1]:
-        # 페이지 전환은 콜백으로 처리한다.
-        # (default= 와 외부 상태 ss.page 를 함께 쓰면, 사용자가 한 번 클릭한 뒤
-        #  위젯 내부값이 default 를 무시하고 ss.page 와 어긋나 '결과→진단' 전환이
-        #  되돌려 튕기고 전환 중 잔상이 남았다. key + on_change 로 단일화한다.)
-        if "page_nav" not in ss:
-            ss.page_nav = ss.page
-
-        def _go_page():
-            # 같은 탭을 다시 눌러 선택이 해제(None)되면 현재 페이지를 유지한다.
-            if ss.page_nav:
-                ss.page = ss.page_nav
-            else:
-                ss.page_nav = ss.page
-
-        st.segmented_control("페이지", ["진단", "결과"], key="page_nav",
-                             on_change=_go_page, label_visibility="collapsed")
-    with top[2]:
         # 모달(dialog)로 열어, '진단 시작'(st.rerun) 시 자동으로 닫히게 한다.
         # (st.popover 는 안쪽 버튼을 눌러도 서버에서 닫을 방법이 없다.)
         if st.button("⚙ 진단 설정", use_container_width=True):
             _settings_dialog()
-    with top[3]:
+    with top[2]:
         with st.popover("🕸 사이트 크롤", use_container_width=True):
             render_crawl()
-    with top[4]:
+    with top[3]:
         with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
                         use_container_width=True):
             render_settings()
@@ -929,6 +937,51 @@ def render_results_page():
                         st.rerun()
 
 
+def render_files_page():
+    """파일 관리 — 첨부(uploads)·생성(exports) 파일 목록/미리보기/다운로드/삭제."""
+    st.markdown(theme.panel_label("파일"), unsafe_allow_html=True)
+    tab_up, tab_ex = st.tabs(["첨부 파일", "생성 파일"])
+
+    def _row(f, kind):
+        c1, c2, c3 = st.columns([4, 1, 1])
+        c1.markdown(
+            f"**{f['name']}**  \n<span style='color:{theme.MUTE}; font-size:11px;'>"
+            f"{file_store.human_size(f['size'])}</span>", unsafe_allow_html=True)
+        c2.download_button("다운로드", data=file_store.read(f["path"]),
+                           file_name=f["name"], use_container_width=True,
+                           key=f"dl_{kind}_{f['name']}")
+        if c3.button("삭제", key=f"del_{kind}_{f['name']}", use_container_width=True):
+            file_store.delete(f["path"])
+            st.rerun()
+        if kind == "uploads" and file_store.is_image(f["name"]):
+            st.image(f["path"], width=320)
+        st.divider()
+
+    with tab_up:
+        ups = file_store.list_files("uploads")
+        if not ups:
+            st.caption("첨부한 파일이 없습니다. 입력창에 이미지를 올리면 여기에 보관됩니다.")
+        for f in ups:
+            _row(f, "uploads")
+
+    with tab_ex:
+        done = len(ss.results)
+        st.caption("진단 결과를 파일로 생성해 보관합니다.")
+        _stamp = datetime.now().strftime("%Y%m%d_%H%M")
+        g1, g2, _sp = st.columns([1, 1, 2])
+        if g1.button("결과 JSON 생성", use_container_width=True, disabled=(done == 0)):
+            file_store.save("exports", f"wapt_results_{_stamp}.json", _results_json())
+            st.rerun()
+        if g2.button("결과 CSV 생성", use_container_width=True, disabled=(done == 0)):
+            file_store.save("exports", f"wapt_results_{_stamp}.csv", _results_csv())
+            st.rerun()
+        exs = file_store.list_files("exports")
+        if not exs:
+            st.caption("생성한 파일이 없습니다.")
+        for f in exs:
+            _row(f, "exports")
+
+
 def render_chat():
     if ss.messages:
         with st.container(border=True):
@@ -946,7 +999,13 @@ def render_chat():
         images = []
         for f in files:
             mime = getattr(f, "type", "") or "image/png"
-            images.append(f"data:{mime};base64,{base64.b64encode(f.getvalue()).decode()}")
+            data = f.getvalue()
+            images.append(f"data:{mime};base64,{base64.b64encode(data).decode()}")
+            # 세션에만 두지 말고 디스크(files/uploads/)에 보관 → 파일 탭에서 관리
+            try:
+                file_store.save("uploads", getattr(f, "name", "image.png"), data)
+            except Exception:
+                pass
         if text.strip() or images:
             history = list(ss.messages)
             label = text + (f"  _[이미지 {len(images)}장 첨부]_" if images else "")
@@ -963,6 +1022,7 @@ if ss.get("_pending_page"):
     ss.page = ss._pending_page
     ss.page_nav = ss._pending_page
     del ss["_pending_page"]
+render_sidebar()
 render_header()
 if ss.last_error and not ss.active_scan:
     with st.container():
@@ -972,6 +1032,8 @@ if ss.last_error and not ss.active_scan:
             st.rerun()
 if ss.page == "결과":
     render_results_page()
+elif ss.page == "파일":
+    render_files_page()
 else:
     # 위: 라이브 뷰(전체 폭) / 아래: 채팅 입력. 제어·모델은 헤더 팝오버.
     render_live()
