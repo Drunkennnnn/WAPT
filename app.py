@@ -720,20 +720,20 @@ def render_composer():
                                                  "(예: SI 진단해줘 / SI 결과 알려줘)")
                 sent = fc2.form_submit_button("↑", use_container_width=True,
                                               type="primary")
-            # 2줄: 아이콘+라벨 칩(＋첨부 · ◆모델 · 💳사용량 · ⚡강도). 폼 밖이라 즉시 반영.
-            cp = st.columns([1.1, 1.5, 1.2, 1.4, 6])
-            with cp[0].popover("＋ 첨부", use_container_width=True, help="파일 첨부"):
+            # 2줄: 아이콘+라벨 칩 — 투명·좌측 flush(흰 알약 아님). 폼 밖이라 즉시 반영.
+            cp = st.columns([1, 1.3, 1.1, 1.2, 6])
+            with cp[0].popover("＋ 첨부", use_container_width=False, help="파일 첨부"):
                 st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
                                  label_visibility="collapsed",
                                  help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            with cp[1].popover(f"◆ {_mshort}", use_container_width=True,
+            with cp[1].popover(f"◆ {_mshort}", use_container_width=False,
                                help=f"모델 · {s.llm_model.split('/')[-1]}"):
                 with st.container(height=300):
                     _render_model_panel(s)
-            with cp[2].popover("💳 사용량", use_container_width=True):
+            with cp[2].popover("💳 사용량", use_container_width=False):
                 with st.container(height=260):
                     _render_usage(s)
-            with cp[3].popover(f"⚡ 강도·{ss.intensity}", use_container_width=True):
+            with cp[3].popover(f"⚡ 강도·{ss.intensity}", use_container_width=False):
                 lvls = ["낮음", "중간", "높음"]
                 v = st.segmented_control("강도", lvls, default=ss.intensity,
                                          label_visibility="collapsed")
