@@ -800,28 +800,33 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 </script></body></html>"""
 
 
+# 라이브 뷰 표시 박스 — 16:9 고정(폭 가변 대신 합리적 상한으로 clamp).
+# st.iframe 에 넘기는 height 와 CSS 박스 높이를 '같은 값'으로 둬 넘침/겹침을 막는다.
+_LIVE_W, _LIVE_H = 818, 460   # 818/460 ≈ 1.778 (16:9)
+
+
 def render_live():
     with st.container(border=True):
         st.markdown(theme.panel_label("브라우저"), unsafe_allow_html=True)
         # 중지는 설정 줄의 통합 '진단 시작/중지' 버튼에서만 담당(여기선 버튼 제거).
         if ss.active_scan and ss.live_cdp_ws:
-            # 실시간 영상 — CSS 가 iframe 박스를 16:9 로 맞춰 레터박스 제거.
+            # 실시간 영상 — 16:9 고정 치수를 st.iframe 에 직접 넘긴다(레터박스·넘침 없음).
             html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
             src = "data:text/html;base64," + base64.b64encode(html.encode()).decode()
-            st.iframe(src, height=505)
+            st.iframe(src, width=_LIVE_W, height=_LIVE_H)
         elif ss.live_shot:
             st.markdown(
                 f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-                f" background:#000; width:100%; aspect-ratio:16/9; max-width:100%;"
-                f" overflow:hidden; display:flex; align-items:center;"
+                f" background:#000; width:{_LIVE_W}px; height:{_LIVE_H}px; max-width:100%;"
+                f" margin:0 auto; overflow:hidden; display:flex; align-items:center;"
                 f" justify-content:center;'>"
                 f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
                 f" object-fit:contain;'/></div>", unsafe_allow_html=True)
         else:
             st.markdown(
                 f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-                f" background:{theme.CREAM}; width:100%; aspect-ratio:16/9;"
-                f" max-width:100%; overflow:hidden; display:flex;"
+                f" background:{theme.CREAM}; width:{_LIVE_W}px; height:{_LIVE_H}px;"
+                f" max-width:100%; margin:0 auto; overflow:hidden; display:flex;"
                 f" flex-direction:column; align-items:center; justify-content:center;"
                 f" gap:6px; color:{theme.MUTE};'>"
                 f"<div style='font-size:12px;'>브라우저 대기 중</div></div>",
