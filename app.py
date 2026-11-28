@@ -34,9 +34,12 @@ st.markdown(theme.css(), unsafe_allow_html=True)
 # Streamlit 기본 툴바/푸터 숨기고 본문 위 여백 확보 (깔끔하게)
 st.markdown(
     "<style>"
-    "header[data-testid='stHeader']{display:none;}"
+    # 헤더는 '숨기지' 않고 투명 처리 — 숨기면 사이드바 펼침(>>) 버튼도 사라져 못 연다.
+    "header[data-testid='stHeader']{background:transparent;}"
+    "[data-testid='stToolbar']{display:none;}"          # Deploy/메뉴만 숨김
+    "[data-testid='stSidebarCollapsedControl']{z-index:1000;}"  # 펼침 버튼 항상 위로
     "footer{display:none;}"
-    ".block-container{padding-top:2.2rem !important;}"
+    ".block-container{padding-top:1.4rem !important;}"
     "</style>", unsafe_allow_html=True)
 
 ITEMS = load_items()
@@ -187,7 +190,7 @@ def render_settings():
 
 def _render_usage(s):
     """OpenRouter 키의 사용량·잔여 크레딧 패널 (settings 팝오버 하단)."""
-    st.caption("💳 API 사용량 (OpenRouter)")
+    st.caption("API 사용량 (OpenRouter)")
     if not s.has_api_key:
         st.caption("키가 없어 조회할 수 없습니다.")
         return
@@ -485,7 +488,7 @@ def render_crawl():
     로그인 계정이 있으면 로그인한 상태로 크롤(로그인 뒤 페이지까지).
     """
     _has_login = bool(ss.login_id and ss.login_pw)
-    _crawl_label = "🕸 사이트 크롤 (로그인 후)" if _has_login else "🕸 사이트 크롤 (URL 수집)"
+    _crawl_label = "사이트 크롤 (로그인 후)" if _has_login else "사이트 크롤 (URL 수집)"
     if st.button(_crawl_label, use_container_width=True):
         proxy = config.get_settings().burp_proxy if ss.use_burp else None
         login = ({"id": ss.login_id, "pw": ss.login_pw, "url": ss.login_url}
@@ -498,9 +501,9 @@ def render_crawl():
                    + (" (로그인 세션)" if _has_login else ""))
         if rep.get("attempted"):
             if rep.get("likely_success"):
-                st.caption(f"✅ 로그인 성공 추정 — 랜딩: {rep.get('landing')}")
+                st.caption(f"로그인 성공 추정 — 랜딩: {rep.get('landing')}")
             else:
-                st.warning(f"⚠ 로그인 실패/미확인 — 랜딩: {rep.get('landing')}\n\n"
+                st.warning(f"로그인 실패/미확인 — 랜딩: {rep.get('landing')}\n\n"
                            f"({rep.get('note')}) 계정/로그인 URL을 확인하세요. "
                            f"메뉴가 JS로 그려지면 수집이 적을 수 있습니다.")
     if ss.crawled_urls:
@@ -557,11 +560,12 @@ def _start_scan_from_compose():
     ).start()
 
 
-def render_compose():
-    """채팅 입력창 '바로 위' 한 박스 — 대상·수준·범위·항목·Burp·크롤·고급설정·진단시작.
+def render_composer():
+    """제어 + 채팅 입력을 '한 박스'로 통합한 작성 영역.
 
-    기존 render_control/render_crawl/render_settings 의 '로직'을 재사용하되 배치만 통합한다.
-    ss.* 키·scan_options() 계약·진단 시작 스레드 흐름은 그대로 둔다.
+    위: 대상·수준·범위·항목·Burp + 크롤/고급설정 + 진단 시작/중지(폼 밖, 즉시 반영).
+    아래: 채팅 폼(st.form — Enter 전송, 파일 첨부).  ss.* 키·scan_options() 계약·
+    진단 시작 스레드 흐름은 그대로 둔다.
     """
     with st.container(border=True):
         # 1행: 대상 / 진단 수준 / Burp
@@ -639,6 +643,24 @@ def render_compose():
             ss.current_action = "진단 중지 중…"
             st.rerun()
 
+        # ── 채팅 입력(폼) — 같은 박스 안, Enter 로 전송 ──
+        st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
+                    f" margin:10px 0 8px;'>", unsafe_allow_html=True)
+        with st.form("composer_chat", clear_on_submit=True, border=False):
+            up = st.file_uploader("첨부", type=_UPLOAD_TYPES,
+                                  accept_multiple_files=True,
+                                  label_visibility="collapsed",
+                                  help="이미지·PDF·문서·md·json 등 첨부 가능")
+            fc1, fc2 = st.columns([6, 1])
+            msg = fc1.text_input("메시지", label_visibility="collapsed",
+                                 placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
+                                             "(예: SI 진단해줘 / SI 결과 알려줘)")
+            sent = fc2.form_submit_button("전송", use_container_width=True,
+                                          type="primary")
+        if sent:
+            _submit_chat(msg, up)
+            st.rerun()
+
 
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
 # screencast 는 컴포지터가 이미 만든 프레임을 넘겨받는 방식이라 창을 강제로 다시 그리지
@@ -698,10 +720,10 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 def render_live():
     with st.container(border=True):
         hc1, hc2 = st.columns([3, 1])
-        hc1.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
-        # 진단 중지 — 스캔이 도는 동안에만 보인다(모달 밖이라 항상 접근 가능)
+        hc1.markdown(theme.panel_label("브라우저"), unsafe_allow_html=True)
+        # 진단 중지 — 스캔이 도는 동안에만 보인다
         if ss.active_scan:
-            if hc2.button("■ 진단 중지", use_container_width=True,
+            if hc2.button("진단 중지", use_container_width=True,
                           key="stop_live", help="진행 중인 진단을 중지합니다"):
                 scan_store.request_stop(ss.active_scan)
                 ss.scan_queue = []
@@ -729,8 +751,7 @@ def render_live():
                 f" max-width:100%; overflow:hidden; display:flex;"
                 f" flex-direction:column; align-items:center; justify-content:center;"
                 f" gap:6px; color:{theme.MUTE};'>"
-                f"<div style='font-size:12px;'>에이전트가 모는 크롬 화면</div>"
-                f"<div style='font-size:11px; color:{theme.INK};'>{ss.current_action}</div>"
+                f"<div style='font-size:12px;'>브라우저 대기 중</div>"
                 f"</div>", unsafe_allow_html=True)
         st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
         st.markdown(theme.step_log(ss.steps), unsafe_allow_html=True)
@@ -808,17 +829,39 @@ def _md_safe(text: str) -> str:
     return (text or "").replace("$", "\\$")
 
 
+# 코드(D2Coding 갈색)로 감쌀 토큰: HTTP 요청(메서드+경로+파라미터) > URL > 페이로드 > 경로.
+# 단일 통합 정규식 1회 치환이라 겹쳐서 이중 백틱 되는 일이 없다.
+_CODE_RE = re.compile(
+    r"(?P<http>\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+/[^\s,`]+"
+    r"(?:\s*\??[A-Za-z_][A-Za-z0-9_,=&/]*)?)"
+    r"|(?P<url>https?://[^\s'\"`)]+)"
+    r"|(?P<payload><!--#.*?-->|<%.*?%>|<#[^>\n]*>|\$\{[^}\n]*\}|\$!\{[^}\n]*\}|"
+    r"\{\{[^}\n]*\}\}|#\{[^}\n]*\}|\$\([^)\n]*\)|'\s*or\s*'?\w+'?\s*=\s*'?\w+'?|'\w+'='\w+)"
+    r"|(?P<path>/[\w\-./]*\.(?:do|jsp|php|html|aspx|json|xml))",
+    re.I)
+
+
+def _esc_dollar_outside_code(s: str) -> str:
+    """백틱(코드) 밖의 $ 만 이스케이프한다(코드 안은 백틱이 LaTeX 깨짐을 막아줌)."""
+    parts = s.split("`")
+    for i in range(0, len(parts), 2):          # 짝수 index = 코드 바깥
+        parts[i] = parts[i].replace("$", "\\$")
+    return "`".join(parts)
+
+
 def _readable_evidence(text: str) -> str:
     """LLM 근거(한 덩어리 blob)를 읽기 좋은 마크다운으로 구조화한다(화면 렌더용, 파일 아님).
 
-    - $ 이스케이프(${7*7} 등이 수식으로 깨지는 것 방지)
-    - [섹션] 머리표 → 굵게 + 문단 분리
-    - 원문자 번호(①②…) → 줄바꿈해 목록처럼
+    - [섹션] 머리표 → 굵게 + 문단 분리, 원문자 번호(①②…) → 줄바꿈
+    - 페이로드·HTTP 요청(메서드+경로+파라미터)·URL·경로를 백틱(코드=D2Coding 갈색)으로
+    - 코드 밖 $ 만 이스케이프(코드 안 ${7*7} 등은 백틱이 LaTeX 깨짐을 막음)
     """
-    s = _md_safe(text)
+    s = text or ""
     s = re.sub(r"\s*(\[[^\]\n]{1,40}\])\s*", r"\n\n**\1** ", s)
     for ch in _CIRCLED:
         s = s.replace(ch, f"\n\n{ch} ")
+    s = _CODE_RE.sub(lambda m: f"`{m.group(0).rstrip()}`", s)
+    s = _esc_dollar_outside_code(s)
     return s.strip()
 
 
@@ -1000,38 +1043,47 @@ def render_files_page():
             _row(f, "exports")
 
 
-def render_chat():
+# 첨부 허용 확장자 — 이미지뿐 아니라 pdf·문서·md·json 등 웬만한 것.
+_UPLOAD_TYPES = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg",
+                 "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "hwp",
+                 "md", "txt", "json", "csv", "xml", "html", "log", "har",
+                 "py", "js", "ts", "yaml", "yml", "ini", "conf", "zip"]
+_IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def render_chat_history():
+    """대화 기록(메시지 목록)만 표시한다. 입력은 render_composer 의 폼에서 받는다."""
     if ss.messages:
         with st.container(border=True):
-            st.markdown(theme.panel_label("명령 채팅"), unsafe_allow_html=True)
+            st.markdown(theme.panel_label("콘솔"), unsafe_allow_html=True)
             for m in ss.messages[-8:]:
                 with st.chat_message(m["role"]):
                     st.markdown(m["content"])
 
-    submitted = st.chat_input(
-        "sql 인젝션 결과 자세히 알려줘",
-        accept_file=True, file_type=["png", "jpg", "jpeg", "webp", "gif"])
-    if submitted:
-        text = getattr(submitted, "text", submitted) or ""
-        files = list(getattr(submitted, "files", []) or [])
-        images = []
-        for f in files:
+
+def _submit_chat(text: str, files) -> None:
+    """채팅 전송 처리 — 첨부는 전부 디스크 보관, 이미지만 LLM 비전에 전달."""
+    text = text or ""
+    images, saved = [], []
+    for f in files or []:
+        name = getattr(f, "name", "file")
+        data = f.getvalue()
+        try:
+            file_store.save("uploads", name, data)   # 모든 첨부 디스크 보관(파일 탭)
+        except Exception:
+            pass
+        saved.append(name)
+        if name.lower().endswith(_IMG_EXT):           # 이미지만 비전으로
             mime = getattr(f, "type", "") or "image/png"
-            data = f.getvalue()
             images.append(f"data:{mime};base64,{base64.b64encode(data).decode()}")
-            # 세션에만 두지 말고 디스크(files/uploads/)에 보관 → 파일 탭에서 관리
-            try:
-                file_store.save("uploads", getattr(f, "name", "image.png"), data)
-            except Exception:
-                pass
-        if text.strip() or images:
-            history = list(ss.messages)
-            label = text + (f"  _[이미지 {len(images)}장 첨부]_" if images else "")
-            ss.messages.append({"role": "user", "content": label or "(이미지 첨부)"})
-            with st.spinner("생각 중..."):
-                reply = handle_chat(text, history, images=images or None)
-            ss.messages.append({"role": "assistant", "content": reply})
-            st.rerun()
+    if not (text.strip() or saved):
+        return
+    history = list(ss.messages)
+    note = f"  _[첨부 {len(saved)}개: {', '.join(saved)}]_" if saved else ""
+    ss.messages.append({"role": "user", "content": (text or "(첨부만)") + note})
+    with st.spinner("처리 중…"):
+        reply = handle_chat(text, history, images=images or None)
+    ss.messages.append({"role": "assistant", "content": reply})
 
 
 # ── 페이지 라우팅 ────────────────────────────────────────
@@ -1053,11 +1105,11 @@ if ss.page == "결과":
 elif ss.page == "파일":
     render_files_page()
 else:
-    # 위: 브라우저(라이브 뷰) / 중간: 제어 박스(render_compose) / 아래: 채팅 입력.
+    # 위: 브라우저(라이브 뷰) / 대화 기록 / 아래: 제어+채팅 통합 박스(render_composer).
     render_live()
-    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
-    render_compose()
-    render_chat()
+    render_chat_history()
+    st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
+    render_composer()
 
 
 # ── 채팅 대기열 자동 연쇄: 진행 중이 아니고 대기 항목이 있으면 다음 항목 시작 ──

@@ -38,6 +38,8 @@ def css() -> str:
     """st.markdown(theme.css(), unsafe_allow_html=True) 로 한 번 주입."""
     return f"""
 <style>
+  /* 코드 폰트 D2Coding (CDN; 실패 시 Consolas/monospace 로 폴백) */
+  @import url('https://cdn.jsdelivr.net/gh/wan2land/d2coding/d2coding.css');
   .block-container {{ padding-top: 2rem; padding-bottom: 5rem; max-width: 1400px; }}
   .stApp {{ background: {CREAM}; }}
   h1, h2, h3, h4, p, span, div, label {{ color: {INK}; }}
@@ -54,20 +56,35 @@ def css() -> str:
     border-radius:20px; }}
   .pill-off {{ background:{BEIGE}; color:{MUTE}; font-size:12px; padding:3px 10px;
     border-radius:20px; }}
-  /* Streamlit 기본 버튼을 토프로 */
-  .stButton button {{ background:{BTN} !important; color:#fff !important;
-    border:none !important; border-radius:8px !important; font-weight:600 !important;
-    box-shadow:0 1px 3px rgba(61,43,31,.25); transition:filter .12s; }}
-  .stButton button * {{ color:#fff !important; }}
-  .stButton button:hover:enabled {{ background:{BTN_D} !important; filter:none; }}
-  /* 비활성은 확실히 연하게 — 활성과 구분 */
-  .stButton button:disabled {{ background:{BEIGE} !important; box-shadow:none;
-    cursor:not-allowed; }}
+  /* 기본 버튼: 담백한 아웃라인(주황 남발 제거) */
+  .stButton button, .stDownloadButton button, .stFormSubmitButton button {{
+    background:{CARD} !important; color:{INK} !important;
+    border:1px solid {BORDER} !important; border-radius:8px !important;
+    font-weight:600 !important; box-shadow:none !important; transition:background .12s; }}
+  .stButton button *, .stDownloadButton button *, .stFormSubmitButton button * {{
+    color:{INK} !important; }}
+  .stButton button:hover:enabled, .stDownloadButton button:hover:enabled,
+  .stFormSubmitButton button:hover:enabled {{ background:{BEIGE} !important; }}
+  /* 강조 버튼(type="primary")만 캐러멜 — 진단 시작·전송 등 핵심 액션 */
+  .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {{
+    background:{BTN} !important; color:#fff !important; border:none !important; }}
+  .stButton button[kind="primary"] *, .stFormSubmitButton button[kind="primary"] * {{
+    color:#fff !important; }}
+  .stButton button[kind="primary"]:hover:enabled,
+  .stFormSubmitButton button[kind="primary"]:hover:enabled {{ background:{BTN_D} !important; }}
+  /* 비활성은 확실히 연하게 */
+  .stButton button:disabled, .stFormSubmitButton button:disabled {{
+    background:{BEIGE} !important; cursor:not-allowed; }}
   .stButton button:disabled * {{ color:{MUTE} !important; }}
   /* 테두리 컨테이너를 베이지 패널로 */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
     background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
-  code {{ color:{INK}; }}
+  /* 페이로드·URL 등 코드/기술 용어 — D2Coding + 라운딩 배경 */
+  code, kbd, pre, tt, div[data-testid="stCode"], div[data-testid="stCode"] * {{
+    font-family:'D2Coding','D2Coding ligature',Consolas,'Courier New',monospace !important; }}
+  code {{ color:#5C3A21; background:{BEIGE}; padding:1px 6px; border-radius:6px;
+    border:1px solid {BORDER}; font-size:.92em; font-weight:600; }}
+  div[data-testid="stCode"] {{ border-radius:8px; }}
 </style>
 """
 
@@ -141,6 +158,7 @@ def step_log(steps) -> str:
             f"<div><span style='color:{c}; font-weight:600;'>{tag}</span>"
             f" <span style='color:{INK};'>{text}</span></div>")
     body = "".join(rows) or f"<span style='color:{MUTE};'>대기 중 — 아직 로그 없음</span>"
+    # 진단 중 나오는 문구는 맑은 고딕(가독성). 코드/URL 은 개별 code 태그가 D2Coding 처리.
     return (f"<div style='background:{CREAM}; border:1px solid {BORDER}; border-radius:10px;"
-            f" padding:10px 12px; font-family:monospace; font-size:11px; line-height:1.9;'>"
-            f"{body}</div>")
+            f" padding:10px 12px; font-family:\"Malgun Gothic\",\"맑은 고딕\",sans-serif;"
+            f" font-size:12px; line-height:1.9;'>{body}</div>")
