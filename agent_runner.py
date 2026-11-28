@@ -243,7 +243,8 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
                 if ws:
                     options["_cdp_url"] = cdp_url   # browser-use 가 기존 창에 붙음
                     scan_store.set_cdp_ws(scan_id, ws)   # 실시간 영상용
-                    live = live_browser.CDPLive(ws, scan_id, prefer_host=target)
+                    live = live_browser.CDPLive(ws, scan_id, prefer_host=target,
+                        block_host=(target if options.get("block_out_of_scope", True) else ""))
                     _t.Thread(target=live.run_forever, daemon=True).start()
                     scan_store.add_step(scan_id, "obs", f"기존 크롬에 연결 ({cdp_url})")
                 else:
@@ -258,7 +259,8 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
                 if ws:
                     options["_cdp_url"] = f"http://127.0.0.1:{port}"
                     scan_store.set_cdp_ws(scan_id, ws)   # 실시간 영상용
-                    live = live_browser.CDPLive(ws, scan_id, prefer_host=target)
+                    live = live_browser.CDPLive(ws, scan_id, prefer_host=target,
+                        block_host=(target if options.get("block_out_of_scope", True) else ""))
                     _t.Thread(target=live.run_forever, daemon=True).start()
                     scan_store.add_step(scan_id, "obs", f"라이브 크롬 띄움 (CDP :{port})")
                 else:
