@@ -453,13 +453,13 @@ async def _run_agent(target: str, item_code: str, max_rounds: int, options: dict
 
 # 진단 수준별 공격 강도 지침 (프롬프트 주입)
 _INTENSITY = {
-    "안전": "강도=안전: 읽기 전용으로 취약 '징후'만 관찰한다. 데이터 변경·삭제, 파일/웹쉘 "
+    "낮음": "강도=낮음: 읽기 전용으로 취약 '징후'만 관찰한다. 데이터 변경·삭제, 파일/웹쉘 "
             "업로드, 파괴적 행위는 일체 하지 마라.",
-    "표준": "강도=표준: 일반적인 페이로드로 취약 여부를 '증명'하되, 데이터 파괴·삭제는 "
+    "중간": "강도=중간: 일반적인 페이로드로 취약 여부를 '증명'하되, 데이터 파괴·삭제는 "
             "하지 마라.",
-    "공세적": "강도=공세적: 적극적으로 익스플로잇해 실제 영향도를 입증하라. 다만 파괴적 "
-              "행위(데이터 삽입·수정·삭제, 웹쉘/파일 업로드)는 하지 말고, 읽기 전용 데이터 "
-              "추출(SELECT 로 DB·계정정보 조회)로 피해 가능성을 증명하라. (반드시 허가된 대상에 한함)",
+    "높음": "강도=높음: 적극적으로 익스플로잇해 실제 영향도를 입증하라. 다만 파괴적 "
+            "행위(데이터 삽입·수정·삭제, 웹쉘/파일 업로드)는 하지 말고, 읽기 전용 데이터 "
+            "추출(SELECT 로 DB·계정정보 조회)로 피해 가능성을 증명하라. (반드시 허가된 대상에 한함)",
 }
 
 
@@ -714,7 +714,7 @@ def _build_free_task(target: str, task_text: str, options: dict) -> str:
         f"대상 호스트: {target}",
         f"운영자 지시: {task_text}",
         "지시를 그 사이트 안에서 수행하라. 로그인·폼 입력·페이지 이동 등 필요한 조작을 해도 된다.",
-        _INTENSITY.get(options.get("intensity", "표준"), _INTENSITY["표준"]),
+        _INTENSITY.get(options.get("intensity", "중간"), _INTENSITY["중간"]),
     ]
     login = _login_rule(target, options)
     if login:
@@ -780,7 +780,7 @@ def _build_task(target: str, code: str, options: dict) -> str:
                      "발견되는 모든 입력 포인트에서 이 항목을 점검하라.")
 
     # 진단 수준(공격 강도)
-    rules.append(_INTENSITY.get(options.get("intensity", "표준"), _INTENSITY["표준"]))
+    rules.append(_INTENSITY.get(options.get("intensity", "중간"), _INTENSITY["중간"]))
     if options.get("block_out_of_scope", True):
         rules.append(f"대상 호스트({target}) 밖의 어떤 도메인·호스트에도 요청하지 마라.")
     rules += [
