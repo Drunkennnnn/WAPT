@@ -871,9 +871,16 @@ def render_results_page():
                 # 발견 목록: 취약/추가확인으로 찾은 '모든' 포인트를 표로 (신규 스캔부터 존재)
                 findings = r.get("findings") or []
                 if findings:
-                    st.markdown(f"**발견한 취약 포인트 ({len(findings)}건)**")
+                    val = r.get("validation") or {}
+                    cap = f"**발견한 취약 포인트 ({len(findings)}건)**"
+                    if val:
+                        cap += (f" · 재현 ✓{val.get('reproduced',0)} "
+                                f"✗{val.get('failed',0)} –{val.get('skipped',0)}")
+                    st.markdown(cap)
+                    _rep = {True: "✓ 재현됨", False: "✗ 재현 안 됨", None: "– 보류"}
                     st.dataframe(
                         [{"판정": f.get("verdict", ""),
+                          "재현": _rep.get(f.get("reproduced"), "–"),
                           "삽입 위치": f.get("param", ""),
                           "유형": f.get("type", ""),
                           "페이로드": f.get("payload", ""),
