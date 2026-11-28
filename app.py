@@ -629,10 +629,12 @@ def render_composer():
     s = config.get_settings()
     ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
     with st.container(border=True):
-        # ── 상단 설정 칩: 대상·항목·범위·Burp·고급 (모델·사용량·강도는 입력 툴바로) ──
-        ch = st.columns([1.2, 1, 1, 0.95, 0.9])
+        # ── 설정 7요소를 '한 줄'로: 대상·항목·범위·Burp·고급·진단시작·중지 ──
+        #    각 칩은 짧은 라벨(선택값 요약)만, 긴 선택지·설명은 팝오버 안으로.
+        ch = st.columns([1.1, 1.1, 1.1, 0.8, 0.8, 1.3, 0.7])
         cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
-        with ch[0].popover(f"대상 · {cur_t}", use_container_width=True):
+        _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
+        with ch[0].popover(f"대상 · {_tshort}", use_container_width=True):
             tnames = list(TARGETS)
             tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
             ss.host = (st.text_input("호스트 직접 입력", ss.host)
@@ -653,8 +655,8 @@ def render_composer():
                                             placeholder="예: 로그인/검색 페이지 위주")
                               if ss.scope_mode == "특정 구역 집중" else "")
         with ch[3]:
-            ss.use_burp = st.toggle("Burp 경유", ss.use_burp,
-                                    help="Burp 를 127.0.0.1:8080 에 먼저 띄울 것")
+            ss.use_burp = st.toggle("Burp", ss.use_burp,
+                                    help="Burp 경유 — 127.0.0.1:8080 에 먼저 띄울 것")
         with ch[4].popover("고급", use_container_width=True):
             t1, t2 = st.tabs(["고급 설정", "사이트 크롤"])
             with t1:
@@ -662,15 +664,12 @@ def render_composer():
                     _advanced_panel()
             with t2:
                 render_crawl()
-
-        # ── 진단 시작 / 중지 ──
-        a1, a2 = st.columns([4, 1])
-        if a1.button("진단 시작", use_container_width=True, type="primary",
-                     disabled=bool(ss.active_scan)):
+        if ch[5].button("진단 시작", use_container_width=True, type="primary",
+                        disabled=bool(ss.active_scan)):
             _start_scan_from_compose()
             st.rerun()
-        if a2.button("중지", use_container_width=True, disabled=not ss.active_scan,
-                     help="진행 중인 진단을 중지합니다"):
+        if ch[6].button("중지", use_container_width=True, disabled=not ss.active_scan,
+                        help="진행 중인 진단을 중지합니다"):
             scan_store.request_stop(ss.active_scan)
             ss.scan_queue = []
             ss.current_action = "진단 중지 중…"
@@ -703,40 +702,40 @@ def render_composer():
     else:
         nonce = ss.get("attach_nonce", 0)
         attach_key = f"chat_attach_{nonce}"
-        _mshort = s.llm_model.split("/")[-1].split("-")[-1]       # 모델 끝단어(뱃지)
-        _dot = {"낮음": "🟢", "중간": "🟡", "높음": "🔴"}.get(ss.intensity, "·")
+        # 모델 끝단어(뒤 2토큰) — 예: deepseek-v4.1-flash → v4.1-flash
+        _mshort = "-".join(s.llm_model.split("/")[-1].split("-")[-2:])
         with st.container(border=True):
             st.markdown("<span class='wapt-inputbar'></span>", unsafe_allow_html=True)
-            row = st.columns([0.5, 0.75, 0.5, 0.5, 12])
-            with row[0].popover("＋", use_container_width=True, help="파일 첨부"):
+            # 1줄: 텍스트 입력 + 전송(↑)  (Enter 로도 전송)
+            with st.form("composer_chat", clear_on_submit=True, border=False):
+                fc1, fc2 = st.columns([18, 1])
+                msg = fc1.text_input("메시지", label_visibility="collapsed",
+                                     placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
+                                                 "(예: SI 진단해줘 / SI 결과 알려줘)")
+                sent = fc2.form_submit_button("↑", use_container_width=True,
+                                              type="primary")
+            # 2줄: 아이콘+라벨 칩(＋첨부 · ◆모델 · 💳사용량 · ⚡강도). 폼 밖이라 즉시 반영.
+            cp = st.columns([1.1, 1.5, 1.2, 1.4, 6])
+            with cp[0].popover("＋ 첨부", use_container_width=True, help="파일 첨부"):
                 st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
                                  label_visibility="collapsed",
                                  help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            with row[1].popover(f"⌁ {_mshort}", use_container_width=True,
-                                help=f"모델 · {s.llm_model.split('/')[-1]}"):
+            with cp[1].popover(f"◆ {_mshort}", use_container_width=True,
+                               help=f"모델 · {s.llm_model.split('/')[-1]}"):
                 with st.container(height=300):
                     _render_model_panel(s)
-            with row[2].popover("💳", use_container_width=True, help="사용량"):
+            with cp[2].popover("💳 사용량", use_container_width=True):
                 with st.container(height=260):
                     _render_usage(s)
-            with row[3].popover(_dot, use_container_width=True,
-                                help=f"진단 강도 · {ss.intensity}"):
+            with cp[3].popover(f"⚡ 강도·{ss.intensity}", use_container_width=True):
                 lvls = ["낮음", "중간", "높음"]
                 v = st.segmented_control("강도", lvls, default=ss.intensity,
                                          label_visibility="collapsed")
                 ss.intensity = v or ss.intensity
-            with row[4]:
-                with st.form("composer_chat", clear_on_submit=True, border=False):
-                    fc1, fc2 = st.columns([16, 1])
-                    msg = fc1.text_input("메시지", label_visibility="collapsed",
-                                         placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
-                                                     "(예: SI 진단해줘 / SI 결과 알려줘)")
-                    sent = fc2.form_submit_button("↑", use_container_width=True,
-                                                  type="primary")
-                if sent:
-                    _submit_chat(msg, ss.get(attach_key))
-                    ss.attach_nonce = nonce + 1          # 첨부 입력 초기화
-                    st.rerun()
+            if sent:
+                _submit_chat(msg, ss.get(attach_key))
+                ss.attach_nonce = nonce + 1          # 첨부 입력 초기화
+                st.rerun()
 
 
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
