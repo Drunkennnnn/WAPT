@@ -62,7 +62,7 @@ def init_state():
     ss.setdefault("steps", [tuple(s) if isinstance(s, list) else s
                             for s in saved.get("steps", [])])
     ss.setdefault("burp_count", saved.get("burp_count", 0))
-    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, endpoint, evidence, remediation}}
+    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, endpoint, param, payload, evidence, remediation}}
     ss.setdefault("current_action", saved.get("current_action", "대기 중"))
     ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
     ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
@@ -308,7 +308,8 @@ def tool_start_scan(codes: list) -> dict:
         run_scan(ss.selected)
         r = ss.results[ss.selected]
         out[ss.selected] = {"name": CODES[code]["name"], "verdict": r["verdict"],
-                            "endpoint": r["endpoint"], "evidence": r["evidence"],
+                            "endpoint": r["endpoint"], "param": r.get("param", ""),
+                            "payload": r.get("payload", ""), "evidence": r["evidence"],
                             "action": ss.current_action}
     # demo=True 면 더미 결과, False 면 실제 진단. 채팅 LLM 이 데모 여부를 이걸로 판단한다.
     return {"scanned": out, "unknown_codes": unknown, "demo": agent_runner.DEMO}
@@ -342,7 +343,8 @@ def tool_explain_result(code: str) -> dict:
                 "note": "아직 점검되지 않음 — '진단 설정' 패널에서 먼저 점검 필요"}
     return {"scanned": True, "demo": agent_runner.DEMO, "code": c,
             "name": CODES[c]["name"], "verdict": r["verdict"],
-            "endpoint": r["endpoint"], "evidence": r["evidence"],
+            "endpoint": r["endpoint"], "param": r.get("param", ""),
+            "payload": r.get("payload", ""), "evidence": r["evidence"],
             "remediation": r["remediation"]}
 
 
@@ -452,11 +454,22 @@ def render_header():
             f"JM컬렉션 웹 취약점 AI 자율진단 콘솔</span></div>",
             unsafe_allow_html=True)
     with top[1]:
-        nav = st.segmented_control("페이지", ["진단", "결과"],
-                                   default=ss.page, label_visibility="collapsed")
-        if nav and nav != ss.page:
-            ss.page = nav
-            st.rerun()
+        # 페이지 전환은 콜백으로 처리한다.
+        # (default= 와 외부 상태 ss.page 를 함께 쓰면, 사용자가 한 번 클릭한 뒤
+        #  위젯 내부값이 default 를 무시하고 ss.page 와 어긋나 '결과→진단' 전환이
+        #  되돌려 튕기고 전환 중 잔상이 남았다. key + on_change 로 단일화한다.)
+        if "page_nav" not in ss:
+            ss.page_nav = ss.page
+
+        def _go_page():
+            # 같은 탭을 다시 눌러 선택이 해제(None)되면 현재 페이지를 유지한다.
+            if ss.page_nav:
+                ss.page = ss.page_nav
+            else:
+                ss.page_nav = ss.page
+
+        st.segmented_control("페이지", ["진단", "결과"], key="page_nav",
+                             on_change=_go_page, label_visibility="collapsed")
     with top[2]:
         with st.popover("⚙ 진단 설정", use_container_width=True):
             render_control()
@@ -650,7 +663,8 @@ def render_live():
 _VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
 
 # 결과 내보내기 컬럼 순서(JSON rows·CSV 공용)
-_EXPORT_FIELDS = ("code", "name", "verdict", "endpoint", "evidence", "remediation")
+_EXPORT_FIELDS = ("code", "name", "verdict", "endpoint", "param", "payload",
+                  "evidence", "remediation")
 
 
 def _result_rows() -> list[dict]:
@@ -664,6 +678,8 @@ def _result_rows() -> list[dict]:
             "name": name_of.get(code, code),
             "verdict": r.get("verdict", ""),
             "endpoint": r.get("endpoint", ""),
+            "param": r.get("param", ""),
+            "payload": r.get("payload", ""),
             "evidence": r.get("evidence", ""),
             "remediation": r.get("remediation", ""),
         })
@@ -750,7 +766,15 @@ def render_results_page():
             with st.expander(f"{icon} {code} · {it['name']} — {r['verdict']}",
                              expanded=(r["verdict"] == "취약")):
                 st.markdown(f"**엔드포인트** `{r['endpoint']}`")
-                st.markdown(f"**근거** {r['evidence']}")
+                # 삽입위치·페이로드는 공격을 수행한 항목에만 있음(구버전 기록엔 없을 수 있어 get)
+                param = (r.get("param") or "").strip()
+                payload = (r.get("payload") or "").strip()
+                if param:
+                    st.markdown(f"**삽입 위치** `{param}`")
+                if payload:
+                    st.markdown("**사용한 페이로드**")
+                    st.code(payload, language="text")
+                st.markdown(f"**근거(결과)** {r['evidence']}")
                 st.markdown(f"**조치** {r['remediation']}")
 
 

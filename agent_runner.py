@@ -269,6 +269,8 @@ def _demo_outcome(target: str, code: str) -> dict:
     result = {
         "verdict": "취약" if vulnerable else "양호",
         "endpoint": f"http://{target}/ (데모)",
+        "param": "MEMBER_ID (로그인 폼)" if vulnerable else "",
+        "payload": "admin' OR '1'='1" if vulnerable else "",
         "evidence": "데모 데이터 — 실제로는 주통기 JSON 의 criteria 원문 인용으로 대체",
         "remediation": "데모 데이터 — 실제로는 해당 항목 remediation_methods 근거로 제시",
     }
@@ -586,9 +588,14 @@ def _build_task(target: str, code: str, options: dict) -> str:
         "판단은 반드시 위 criteria(양호/취약 기준)에 대조해서 내린다.",
         "근거·조치 등 모든 설명 문장은 반드시 한국어로 작성한다. "
         "SQL·XSS 같은 고유 용어나 payload 는 원문 그대로 둬도 되지만, 설명은 한국어로 쓴다.",
-        "마지막에 반드시 아래 형식으로 결론을 한 줄로 명시한다:",
-        "  판단: <양호|취약|추가확인> / 엔드포인트: <URL> / 근거: <criteria 대조 근거> "
+        "마지막에 반드시 아래 형식으로 결론을 한 줄로 명시한다(각 필드는 ' / ' 로 구분):",
+        "  판단: <양호|취약|추가확인> / 엔드포인트: <URL> / 삽입위치: <취약을 확인한 "
+        "입력 지점 — 파라미터명·입력칸·헤더 등, 없으면 -> / 페이로드: <실제로 주입한 "
+        "payload 원문, 없으면 -> / 근거: <criteria 대조 근거와 관측된 결과> "
         "/ 조치: <remediation 권고>",
+        "삽입위치·페이로드 는 공격을 수행한 항목이면 반드시 실제 값으로 채운다("
+        "주입하지 않은 관찰형 항목만 '-'). 페이로드에 ' / ' 를 쓰지 말고, 여러 개면 가장 "
+        "결정적인 하나만 적는다.",
     ]
     return "\n".join(rules)
 
@@ -661,6 +668,8 @@ def _history_to_outcome(history, target: str, code: str, max_rounds: int = 0) ->
         "result": {
             "verdict": _parse_verdict(final_text),
             "endpoint": _parse_field(final_text, "엔드포인트") or f"http://{target}/",
+            "param": _clean_dash(_parse_field(final_text, "삽입위치")),
+            "payload": _clean_dash(_parse_field(final_text, "페이로드")),
             "evidence": _parse_field(final_text, "근거") or final_text or "(근거 없음)",
             "remediation": _parse_field(final_text, "조치") or "(조치 권고 없음)",
         },
@@ -690,3 +699,9 @@ def _parse_verdict(text: str) -> str:
 def _parse_field(text: str, label: str) -> str:
     m = re.search(rf"{label}\s*[:：]\s*(.+?)(?:\s*/\s*\w+\s*[:：]|$)", text or "")
     return m.group(1).strip() if m else ""
+
+
+def _clean_dash(v: str) -> str:
+    """모델이 '해당 없음'으로 적은 '-' / '없음' 등을 빈 문자열로 정규화한다."""
+    s = (v or "").strip()
+    return "" if s in ("-", "--", "없음", "n/a", "N/A", "해당없음", "해당 없음") else s
