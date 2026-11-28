@@ -67,6 +67,7 @@ def init_state():
     ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
     # 도는 스캔 id 를 복원 → 새로고침해도 진행 중 진단에 다시 붙어 결과가 유실되지 않음
     ss.setdefault("active_scan", saved.get("active_scan"))
+    ss.setdefault("scan_queue", [])         # 채팅으로 여러 항목 요청 시 순차 실행 대기열(세션 한정)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
     ss.setdefault("usage_info", None)       # OpenRouter 키 사용량·잔여 크레딧 조회 결과
     ss.setdefault("crawled_urls", [])        # 크롤러가 수집한 점검 대상 URL
@@ -275,8 +276,9 @@ def _begin_item_scan(code: str, goto_live: bool = False) -> bool:
         daemon=True,
     ).start()
     if goto_live:
-        ss.page = "진단"
-        ss.page_nav = "진단"
+        # 위젯(page_nav)이 이미 생성된 뒤 여기서 바로 바꾸면 Streamlit 예외가 난다.
+        # 다음 런 상단(위젯 생성 전)에서 적용하도록 예약한다.
+        ss._pending_page = "진단"
     return True
 
 
@@ -336,24 +338,35 @@ def status_summary() -> dict:
 
 
 # ── LLM 채팅이 호출하는 도구들 ────────────────────────────
-def tool_start_scan(codes: list) -> dict:
-    out, unknown = {}, []
+def tool_start_scan(codes: list | None = None) -> dict:
+    """채팅이 항목(들)을 '실제로 진단 시작'한다. 백그라운드로 돌고 라이브 화면에 보인다.
+
+    여러 항목이면 첫 항목을 시작하고 나머지는 대기열(ss.scan_queue)에 넣어, 끝날 때마다
+    자동으로 다음을 돌린다(스캔은 동시 1개만 가능하므로 순차 실행).
+    """
+    if ss.active_scan:
+        return {"error": "이미 진단이 진행 중입니다 — 끝난 뒤 다시 요청하세요.",
+                "running": ss.current_action}
     if not codes:                 # 항목 미지정 → 제어판에서 선택된 항목 사용
         codes = [ss.selected]
+    valid, unknown = [], []
     for raw in codes:
         code = str(raw).strip().upper()
-        if code not in CODES:
+        if code in CODES:
+            if CODES[code]["code"] not in valid:
+                valid.append(CODES[code]["code"])
+        else:
             unknown.append(raw)
-            continue
-        ss.selected = CODES[code]["code"]
-        run_scan(ss.selected)
-        r = ss.results[ss.selected]
-        out[ss.selected] = {"name": CODES[code]["name"], "verdict": r["verdict"],
-                            "endpoint": r["endpoint"], "param": r.get("param", ""),
-                            "payload": r.get("payload", ""), "evidence": r["evidence"],
-                            "action": ss.current_action}
-    # demo=True 면 더미 결과, False 면 실제 진단. 채팅 LLM 이 데모 여부를 이걸로 판단한다.
-    return {"scanned": out, "unknown_codes": unknown, "demo": agent_runner.DEMO}
+    if not valid:
+        return {"error": "점검할 항목을 찾지 못했습니다.", "unknown_codes": unknown}
+    first, rest = valid[0], valid[1:]
+    ss.scan_queue = rest                     # 나머지는 대기열 → 완료 시 자동 연쇄
+    _begin_item_scan(first, goto_live=True)   # 백그라운드 시작 + 라이브 화면 전환
+    return {"started": first, "queued": rest, "unknown_codes": unknown,
+            "demo": agent_runner.DEMO,
+            "note": "백그라운드로 진단을 시작했습니다. 라이브 화면에서 진행이 보이고, "
+                    "여러 항목이면 하나씩 순차로 돕니다. 결과는 끝난 뒤 '결과' 페이지 또는 "
+                    "'○○ 결과 알려줘'로 확인하세요."}
 
 
 def tool_select_item(code: str) -> dict:
@@ -408,6 +421,8 @@ def tool_run_task(task: str) -> dict:
 
 
 CHAT_HANDLERS = {
+    "start_scan": tool_start_scan,     # 항목 진단 시작(백그라운드·대기열)
+    "run_task": tool_run_task,         # 자유 지시(프롬프트 기반 진단)
     "explain_result": tool_explain_result,
     "select_item": tool_select_item,
     "get_status": status_summary,
@@ -916,6 +931,11 @@ def render_chat():
 
 
 # ── 페이지 라우팅 ────────────────────────────────────────
+# 프로그램적 페이지 전환(재진단·채팅 시작 등)은 네비 위젯 생성 '전'에 적용해야 예외가 없다.
+if ss.get("_pending_page"):
+    ss.page = ss._pending_page
+    ss.page_nav = ss._pending_page
+    del ss["_pending_page"]
 render_header()
 if ss.last_error and not ss.active_scan:
     with st.container():
@@ -931,6 +951,12 @@ else:
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     render_chat()
 
+
+# ── 채팅 대기열 자동 연쇄: 진행 중이 아니고 대기 항목이 있으면 다음 항목 시작 ──
+if not ss.active_scan and ss.get("scan_queue"):
+    _next = ss.scan_queue.pop(0)
+    _begin_item_scan(_next)
+    st.rerun()
 
 # ── 백그라운드 진단이 도는 동안 짧은 주기로 폴링(라이브 갱신) ──
 # 영상(screencast) 중엔 rerun 이 iframe 을 흔들지 않게 주기를 늘린다(영상은 자체 갱신).
