@@ -8,6 +8,8 @@
 테라코타·세이지로 눌러 톤을 맞췄다.
 """
 
+import math
+
 # ── 팔레트 ────────────────────────────────────────────────
 CREAM = "#FCFAF5"     # 페이지 바탕
 BEIGE = "#F4EEE4"     # 패널 / 보조 서피스
@@ -141,6 +143,49 @@ def css() -> str:
 
 def panel_label(text: str) -> str:
     return f"<div class='panel-label'>{text}</div>"
+
+
+def usage_donut(used, limit, empty: bool = False, size: int = 116) -> str:
+    """API 사용량 도넛(인라인 SVG, 차트 라이브러리 X).
+
+    - 한도 있는 키: used/limit 비율을 전경 링 각도로. 임계 70%/90% 색 전환
+      (초록→캐러멜→테라코타). 홀 가운데에 사용률 % + '$used/$limit'.
+    - 무제한/무료등급: 비율 불가 → 중립색 링 + '$used' + '무제한'(억지 100% 금지).
+    - empty(조회 전): 배경 링만 + '—/미조회'.
+    """
+    r = size / 2 - 11
+    c = size / 2
+    circ = 2 * math.pi * r
+    has_ratio = (not empty and isinstance(limit, (int, float)) and limit > 0
+                 and isinstance(used, (int, float)))
+    if empty:
+        col, dash, big, small = BORDER, 0.0, "—", "미조회"
+    elif has_ratio:
+        pct = max(0.0, min(1.0, used / limit))
+        col = VULN if pct >= 0.9 else (BTN if pct >= 0.7 else GOOD)
+        dash = circ * pct
+        big = f"{pct * 100:.0f}%"
+        small = f"${used:.2f}/${limit:.0f}"
+    else:  # 무제한·무료등급: 사용액만
+        col = TAUPE
+        dash = 0.0
+        big = f"${used:.2f}" if isinstance(used, (int, float)) else "—"
+        small = "무제한"
+    fg = ("" if dash <= 0 else
+          f"<circle cx='{c}' cy='{c}' r='{r}' fill='none' stroke='{col}'"
+          f" stroke-width='11' stroke-linecap='round'"
+          f" stroke-dasharray='{dash:.2f} {circ:.2f}'"
+          f" transform='rotate(-90 {c} {c})'/>")
+    return (
+        f"<div style='display:flex; justify-content:center; margin:6px 0 2px;'>"
+        f"<svg width='{size}' height='{size}' viewBox='0 0 {size} {size}'>"
+        f"<circle cx='{c}' cy='{c}' r='{r}' fill='none' stroke='{BEIGE}'"
+        f" stroke-width='11'/>{fg}"
+        f"<text x='{c}' y='{c - 2}' text-anchor='middle' dominant-baseline='middle'"
+        f" font-size='22' font-weight='700' fill='{INK}'>{big}</text>"
+        f"<text x='{c}' y='{c + 18}' text-anchor='middle' dominant-baseline='middle'"
+        f" font-size='10' fill='{MUTE}'>{small}</text>"
+        f"</svg></div>")
 
 
 def status_pill(verdict: str) -> str:

@@ -227,22 +227,23 @@ def _render_usage(s):
 
     info = ss.get("usage_info")
     if not info:
+        st.markdown(theme.usage_donut(None, None, empty=True), unsafe_allow_html=True)
         st.caption("‘사용량 새로고침’을 눌러 현재 사용액·잔여 크레딧을 확인하세요.")
         return
 
     used = info.get("usage")
     limit = info.get("limit")
     remaining = info.get("limit_remaining")
-    c1, c2 = st.columns(2)
-    c1.metric("사용액", f"${used:.4f}" if isinstance(used, (int, float)) else "—")
+    # 사용률 도넛(한도 있으면 비율 링+%, 무제한이면 사용액 폴백 — theme.usage_donut).
+    st.markdown(theme.usage_donut(used, limit), unsafe_allow_html=True)
+    if isinstance(used, (int, float)):
+        st.caption(f"사용액: ${used:.4f}")
     if isinstance(remaining, (int, float)):
-        c2.metric("잔여 크레딧", f"${remaining:.4f}")
-    elif isinstance(limit, (int, float)):
-        c2.metric("잔여 크레딧", "—")
-    else:
-        c2.metric("한도", "무제한(계정 잔액까지)")
+        st.caption(f"잔여 크레딧: ${remaining:.4f}")
     if isinstance(limit, (int, float)):
         st.caption(f"키 한도: ${limit:.2f}")
+    else:
+        st.caption("한도: 무제한(계정 잔액까지)")
     if info.get("is_free_tier"):
         st.caption("무료 등급 키입니다.")
     st.caption("※ 전체 내역은 openrouter.ai/activity 에서 확인하세요.")
