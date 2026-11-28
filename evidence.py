@@ -87,8 +87,7 @@ def collect(code: str, target: str, options: dict, add_step=None) -> dict:
         "name": (item.get("name") if item else code) or code,
         "verdict": worst.verdict if worst else "양호",
         "evidences": evidences,
-        "remediation": (item.get("remediation_summary")
-                        or base._default_remediation(code) or ""),
+        "remediation": base.remediation_for(code, item),
         "criteria": item.get("criteria") if item else None,
         "req_count": ctx.req_count,
         "elapsed": round(time.time() - t0, 1),

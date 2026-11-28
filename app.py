@@ -946,6 +946,18 @@ def _md_safe(text: str) -> str:
     return (text or "").replace("$", "\\$")
 
 
+def _clip(text: str, limit: int = 120) -> str:
+    """표 셀용 정제: 끝의 JSON 찌꺼기('"}' 등)·공백 제거 후 긴 값은 '…'로 명확히 말줄임.
+    (중간 뚝 잘림 방지 — 넘칠 때만 끝에 '…'. 전체 값은 상세/원문 증적에서 확인.)"""
+    s = (text or "").strip()
+    for closer in ('"}', "'}", '"]', "']", "}", "]"):
+        if s.endswith(closer):
+            s = s[: -len(closer)].strip()
+    if len(s) <= limit:
+        return s
+    return s[:limit].rstrip() + "…"
+
+
 # 코드(D2Coding 갈색)로 감쌀 토큰: HTTP 요청(메서드+경로+파라미터) > URL > 페이로드 > 경로.
 # 단일 통합 정규식 1회 치환이라 겹쳐서 이중 백틱 되는 일이 없다.
 _CODE_RE = re.compile(
@@ -1068,11 +1080,18 @@ def render_results_page():
                     st.dataframe(
                         [{"판정": f.get("verdict", ""),
                           "재현": _rep.get(f.get("reproduced"), "–"),
-                          "삽입 위치": f.get("param", ""),
+                          "삽입 위치": (f.get("param") or "미상"),
                           "유형": f.get("type", ""),
-                          "페이로드": f.get("payload", ""),
-                          "결과": f.get("evidence", "")} for f in findings],
+                          "페이로드": _clip(f.get("payload", ""), 90),
+                          "결과": _clip(f.get("evidence", ""), 160),
+                          "사유": _clip(f.get("repro_note", ""), 60)} for f in findings],
                         use_container_width=True, hide_index=True)
+                    # 범례 + '보류' 뜻(안전 아님) 명확화
+                    st.caption("재현 범례 — ✓ 재현됨 · ✗ 재현 안 됨 · – 보류  |  "
+                               "보류 = 검증 중 타임아웃 등으로 재현을 확정 못 함(‘안전’ 아님). "
+                               "전체 페이로드·근거는 아래 ‘원문 증적’에서 확인.")
+                    if val.get("note"):
+                        st.caption(f"⚠ {val['note']}")
                 else:
                     # 구버전 기록·단일 발견 폴백: 요약의 삽입위치/페이로드만 표시
                     param = (r.get("param") or "").strip()
