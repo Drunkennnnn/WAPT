@@ -837,8 +837,9 @@ _CODE_RE = re.compile(
     r"(?P<http>\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+/[^\s,`]+"
     r"(?:\s*\??[A-Za-z_][A-Za-z0-9_,=&/]*)?)"
     r"|(?P<url>https?://[^\s'\"`)]+)"
-    r"|(?P<payload><!--#.*?-->|<%.*?%>|<#[^>\n]*>|\$\{[^}\n]*\}|\$!\{[^}\n]*\}|"
-    r"\{\{[^}\n]*\}\}|#\{[^}\n]*\}|\$\([^)\n]*\)|'\s*or\s*'?\w+'?\s*=\s*'?\w+'?|'\w+'='\w+)"
+    r"|(?P<payload><!--#.*?-->|<%.*?%>|<#[^>\n]*>|#(?:set|if|foreach|assign|include)"
+    r"\([^)\n]*\)|\$\{[^}\n]*\}|\$!\{[^}\n]*\}|\{\{[^}\n]*\}\}|#\{[^}\n]*\}|"
+    r"\$\([^)\n]*\)|\$\w+|'\s*or\s*'?\w+'?\s*=\s*'?\w+'?|'\w+'='\w+)"
     r"|(?P<path>/[\w\-./]*\.(?:do|jsp|php|html|aspx|json|xml))",
     re.I)
 
@@ -863,6 +864,9 @@ def _readable_evidence(text: str) -> str:
     for ch in _CIRCLED:
         s = s.replace(ch, f"\n\n{ch} ")
     s = _CODE_RE.sub(lambda m: f"`{m.group(0).rstrip()}`", s)
+    # 붙어 있던 코드 토큰들이 만든 이중 백틱(``)을 지워 하나의 코드 스팬으로 합친다
+    # (이걸 먼저 해야 아래 $ 이스케이프의 '코드 안/밖' 짝이 어긋나지 않는다)
+    s = re.sub(r"`{2,}", "", s)
     s = _esc_dollar_outside_code(s)
     return s.strip()
 
