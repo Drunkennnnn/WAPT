@@ -140,9 +140,10 @@ def sync_active_scan():
 sync_active_scan()
 
 
-# ── API 키 · 모델 설정 (상단 팝오버에 담김) ───────────────
-def render_settings():
-    s = config.get_settings()
+# ── API 키 · 모델 설정 (모델 칩 팝오버에 담김) ───────────────
+def _render_model_panel(s=None):
+    """모델·API 키 설정 패널(사용량은 _render_usage 로 분리)."""
+    s = s or config.get_settings()
 
     # 키가 이미 .env/환경에 있으면 입력창을 숨기고, 바꿀 때만 펼친다
     def _key_form():
@@ -185,9 +186,6 @@ def render_settings():
         if persist_model:
             model_config.save_to_env(LLM_MODEL=model_sel)
         st.rerun()
-
-    st.divider()
-    _render_usage(s)
 
 
 def _render_usage(s):
@@ -591,103 +589,99 @@ def _advanced_panel():
         st.caption("계정은 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
     ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500, ss.max_rounds, step=5)
     ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
-    st.divider()
-    render_settings()          # 모델·API 키·사용량
+
+
+def _hr(margin="8px 0"):
+    st.markdown(f"<hr style='border:none;border-top:1px solid {theme.BORDER};"
+                f"margin:{margin};'>", unsafe_allow_html=True)
 
 
 def render_composer():
-    """제어 + 채팅 입력을 '한 박스'로 통합한 작성 영역.
+    """제어 + 채팅 입력을 '한 박스'로 통합 — Claude Code 입력바처럼 설정은 '칩'(팝오버)으로.
 
-    위: 대상·수준·범위·항목·Burp + 크롤/고급설정 + 진단 시작/중지(폼 밖, 즉시 반영).
-    아래: 채팅 폼(st.form — Enter 전송, 파일 첨부).  ss.* 키·scan_options() 계약·
-    진단 시작 스레드 흐름은 그대로 둔다.
+    칩: 대상·항목·강도·범위·Burp·모델·사용량·고급(크롤 포함). 눌러서 바꾸고 현재값을 라벨에 표시.
+    입력 바: ＋(첨부) · 메시지 · ↑(전송, Enter 도 전송). ss.* 키·scan_options() 계약 유지.
     """
+    s = config.get_settings()
+    ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
     with st.container(border=True):
-        # 1행: 대상 / 진단 수준 / Burp
-        c1, c2, c3 = st.columns([1.5, 1.2, 0.8])
-        with c1:
+        # ── 설정 칩 바 ──
+        ch = st.columns([1, 1, 0.95, 1, 0.65, 1.25, 0.95, 0.85])
+        cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
+        with ch[0].popover(f"대상 · {cur_t}", use_container_width=True):
             tnames = list(TARGETS)
-            cur = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
-            tsel = st.radio("대상", tnames, index=tnames.index(cur), horizontal=True)
-            if TARGETS[tsel] is None:
-                ss.host = st.text_input("호스트", ss.host,
-                                        label_visibility="collapsed",
-                                        placeholder="호스트 직접 입력")
-            else:
-                ss.host = TARGETS[tsel]
-        with c2:
-            lvls = ["낮음", "중간", "높음"]
-            ss.intensity = st.radio("진단 수준", lvls,
-                                    index=lvls.index(ss.intensity), horizontal=True,
-                                    help="낮음=징후만 / 중간=취약 증명(비파괴) / "
-                                         "높음=적극 익스플로잇·데이터 추출(허가 대상만)")
-        with c3:
-            ss.use_burp = st.toggle("Burp 경유", ss.use_burp,
-                                    help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
-
-        # 2행: 진단 항목 / 순회 범위
-        c4, c5 = st.columns([1.6, 1.2])
-        with c4:
+            tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
+            ss.host = (st.text_input("호스트 직접 입력", ss.host)
+                       if TARGETS[tsel] is None else TARGETS[tsel])
+        cur_code = next((it["code"] for it in ITEMS if it["code"] == ss.selected),
+                        ITEMS[0]["code"])
+        with ch[1].popover(f"항목 · {cur_code}", use_container_width=True):
             labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
-            sel_idx = next((i for i, it in enumerate(ITEMS)
-                            if it["code"] == ss.selected), 0)
-            choice = st.selectbox("진단 항목", labels, index=sel_idx)
+            idx = next((i for i, it in enumerate(ITEMS) if it["code"] == ss.selected), 0)
+            choice = st.selectbox("진단 항목", labels, index=idx,
+                                  label_visibility="collapsed")
             ss.selected = ITEMS[labels.index(choice)]["code"]
-        with c5:
+        with ch[2].popover(f"강도 · {ss.intensity}", use_container_width=True):
+            lvls = ["낮음", "중간", "높음"]
+            ss.intensity = st.radio("진단 수준", lvls, index=lvls.index(ss.intensity),
+                help="낮음=징후만 / 중간=취약 증명(비파괴) / 높음=적극 익스플로잇·추출(허가 대상만)")
+        _sm = {"전체 자동 순회": "전체", "특정 구역 집중": "특정구역"}.get(ss.scope_mode, "전체")
+        with ch[3].popover(f"범위 · {_sm}", use_container_width=True):
             modes = ["전체 자동 순회", "특정 구역 집중"]
-            ss.scope_mode = st.radio("순회 범위", modes,
-                                     index=modes.index(ss.scope_mode), horizontal=True)
-        if ss.scope_mode == "특정 구역 집중":
-            ss.scope_focus = st.text_input("집중 구역", ss.scope_focus,
-                                           placeholder="예: 로그인/검색 페이지 위주")
-        else:
-            ss.scope_focus = ""
-
-        # 3행: 크롤(팝오버) / 고급 설정(팝오버) / 진단 시작 / 중지
-        # 팝오버 = 드롭다운(진단 항목처럼). 길면 안에서 스크롤 → 박스가 안 늘어나고 모달도 아님.
-        cc1, cc2, cc3, cc4 = st.columns([1.3, 1, 1.3, 0.8])
-        with cc1:
-            with st.popover("사이트 크롤", use_container_width=True):
-                render_crawl()
-        with cc2:
-            with st.popover("고급 설정", use_container_width=True):
-                with st.container(height=360):      # 길어도 안에서만 스크롤
+            ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode))
+            ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
+                                            placeholder="예: 로그인/검색 페이지 위주")
+                              if ss.scope_mode == "특정 구역 집중" else "")
+        with ch[4]:
+            ss.use_burp = st.toggle("Burp", ss.use_burp,
+                                    help="Burp 를 127.0.0.1:8080 에 먼저 띄울 것")
+        with ch[5].popover(f"모델 · {s.llm_model.split('/')[-1]}", use_container_width=True):
+            with st.container(height=300):
+                _render_model_panel(s)
+        with ch[6].popover("사용량", use_container_width=True):
+            with st.container(height=260):
+                _render_usage(s)
+        with ch[7].popover("고급", use_container_width=True):
+            t1, t2 = st.tabs(["고급 설정", "사이트 크롤"])
+            with t1:
+                with st.container(height=320):
                     _advanced_panel()
-        ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
-        if cc3.button("진단 시작", use_container_width=True, type="primary",
-                      disabled=bool(ss.active_scan)):
+            with t2:
+                render_crawl()
+
+        # ── 진단 시작 / 중지 ──
+        a1, a2 = st.columns([4, 1])
+        if a1.button("진단 시작", use_container_width=True, type="primary",
+                     disabled=bool(ss.active_scan)):
             _start_scan_from_compose()
             st.rerun()
-        if cc4.button("중지", use_container_width=True, disabled=not ss.active_scan,
-                      help="진행 중인 진단을 중지합니다"):
+        if a2.button("중지", use_container_width=True, disabled=not ss.active_scan,
+                     help="진행 중인 진단을 중지합니다"):
             scan_store.request_stop(ss.active_scan)
             ss.scan_queue = []
             ss.current_action = "진단 중지 중…"
             st.rerun()
 
-        # ── 대화 기록 — 박스 '안' 스크롤 영역(설정 위로 안 올라가게) ──
+        # ── 대화 기록(박스 안 스크롤 — 설정 위로 안 올라가게) ──
         if ss.messages:
-            st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
-                        f" margin:8px 0;'>", unsafe_allow_html=True)
+            _hr()
             with st.container(height=240, border=False):
                 for m in ss.messages[-20:]:
                     with st.chat_message(m["role"]):
                         st.markdown(m["content"])
 
-        # ── 채팅 입력(폼) — 같은 박스 안, Enter 로 전송. 첨부는 접이식으로 깔끔하게 ──
-        st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
-                    f" margin:8px 0;'>", unsafe_allow_html=True)
+        # ── 입력 바: ＋(첨부) / 메시지 / ↑(전송) ──
+        _hr()
         with st.form("composer_chat", clear_on_submit=True, border=False):
-            with st.expander("파일 첨부 (선택)"):
+            with st.expander("＋ 파일 첨부"):
                 up = st.file_uploader("첨부", accept_multiple_files=True,
                                       label_visibility="collapsed",
                                       help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            fc1, fc2 = st.columns([6, 1])
-            msg = fc1.text_input("메시지", label_visibility="collapsed",
+            bc1, bc2 = st.columns([9, 0.9])
+            msg = bc1.text_input("메시지", label_visibility="collapsed",
                                  placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
                                              "(예: SI 진단해줘 / SI 결과 알려줘)")
-            sent = fc2.form_submit_button("전송", use_container_width=True,
-                                          type="primary")
+            sent = bc2.form_submit_button("↑", use_container_width=True, type="primary")
         if sent:
             _submit_chat(msg, up)
             st.rerun()
