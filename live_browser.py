@@ -30,6 +30,13 @@ _EXTRA_FLAGS = [
     # 로컬 전용 throwaway 크롬이라 * 허용(원격 공개 배포 시엔 조이거나 끌 것).
     "--remote-allow-origins=*",
     "--disable-features=HttpsUpgrades,HttpsFirstModeV2,HttpsFirstBalancedModeAutoEnable",
+    # 디스크에 거의 안 쓰게 — 캐시를 최소화(throwaway 프로필이라 캐시 보존 불필요).
+    # 도는 동안의 프로필 크기를 수십 MB → 몇 MB 수준으로 낮춘다.
+    "--disk-cache-size=1",
+    "--media-cache-size=1",
+    "--disable-gpu-shader-disk-cache",
+    "--disable-application-cache",
+    "--disable-back-forward-cache",
 ]
 
 # 모달 대화상자(alert/confirm/prompt)를 문서 시작 시점에 무력화한다.
@@ -94,13 +101,35 @@ def free_port() -> int:
     return p
 
 
-def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
-    """원격 디버깅 포트를 연 크롬을 띄운다(신선한 프로필, 헤드풀).
+# 모든 스캔이 공유하는 '고정' 임시 프로필. 매 스캔 새로 만들지 않고 이 하나를
+# 재사용한다 → TEMP 에 프로필이 쌓이지 않는다(폴더는 항상 딱 하나).
+# 이름에 포트/숫자 접미사가 없으므로 sweep_profiles 의 'scan-chrome-*' 청소 대상이 아니다.
+_SHARED_UDD = Path(tempfile.gettempdir()) / "scan-chrome"
 
+
+def _clear_singleton_locks(udd: Path) -> None:
+    """이전 크롬이 비정상 종료되며 남긴 잠금 파일을 지운다(재사용 프로필 재기동용).
+
+    이게 남아 있으면 같은 프로필로 새 크롬을 띄울 때 '사용 중'으로 막힐 수 있다.
+    """
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        try:
+            (udd / name).unlink()
+        except Exception:
+            pass
+
+
+def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
+    """원격 디버깅 포트를 연 크롬을 띄운다(공유 프로필 '재사용', 헤드풀).
+
+    매 스캔마다 새 프로필을 만들지 않고 고정된 _SHARED_UDD 하나를 재사용한다.
+    → 폴더가 쌓이지 않아 디스크를 채우지 않는다. 스캔은 동시 1개만 돌므로 충돌 없음.
     proxy 를 주면 그 프록시(Burp)로 트래픽을 보내고 인증서 오류를 무시한다.
     """
     exe = find_binary()
-    udd = Path(tempfile.gettempdir()) / f"scan-chrome-{port}"
+    udd = _SHARED_UDD
+    udd.mkdir(parents=True, exist_ok=True)
+    _clear_singleton_locks(udd)        # 이전 비정상 종료 대비 — 바로 재기동 가능하게
     args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={udd}",
             *_EXTRA_FLAGS]
     if proxy:
@@ -116,27 +145,27 @@ def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
         kw["creationflags"] = (subprocess.DETACHED_PROCESS
                                | subprocess.CREATE_NEW_PROCESS_GROUP)
     proc = subprocess.Popen(args, **kw)
-    # 스캔이 끝나면 지울 수 있게 임시 프로필 경로를 프로세스에 달아둔다.
-    # (안 지우면 TEMP 에 수십 개씩 쌓여 디스크를 채운다 — cleanup_profile 참고)
-    proc._scan_udd = str(udd)
+    proc._scan_udd = str(udd)          # (참고용) 재사용 프로필이라 삭제하지 않음
     return proc
 
 
 def cleanup_profile(proc) -> None:
-    """launch_chrome 가 만든 임시 크롬 프로필 폴더를 지운다(종료 후 호출).
+    """스캔 종료 후처리: 크롬을 확실히 종료시키고 잠금을 푼다.
 
-    크롬이 파일 잠금을 풀 시간을 잠깐 준 뒤 삭제한다. 잠긴 파일이 남아도
-    무시(ignore_errors)하고 넘어간다 — 다음 기회(앱 시작 시 일괄 청소)에 지워진다.
+    공유 프로필을 '재사용'하므로 폴더는 지우지 않는다(그게 이 방식의 핵심).
+    다만 다음 스캔이 같은 프로필로 바로 뜰 수 있게, 크롬이 완전히 끝나길 기다리고
+    남은 잠금 파일을 치운다.
     """
-    udd = getattr(proc, "_scan_udd", None)
-    if not udd:
-        return
     try:
-        proc.wait(timeout=5)
+        proc.wait(timeout=8)          # 크롬이 완전히 종료돼 잠금을 풀 때까지
     except Exception:
-        pass
-    import shutil
-    shutil.rmtree(udd, ignore_errors=True)
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    udd = getattr(proc, "_scan_udd", None)
+    if udd:
+        _clear_singleton_locks(Path(udd))
 
 
 def sweep_profiles(keep_live: bool = True) -> int:
