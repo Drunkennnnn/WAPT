@@ -509,8 +509,8 @@ def render_crawl():
 
 
 def render_header():
-    """상단 바: 제목 · 페이지 네비 · 진단설정/크롤/모델 팝오버(항상 보임) · 상태."""
-    top = st.columns([1.7, 0.85, 0.95, 0.95, 0.95, 0.75])
+    """상단 바: 제목 · 페이지 네비 · 진단설정/크롤/모델 팝오버(항상 보임)."""
+    top = st.columns([2.2, 0.85, 0.95, 0.95, 0.95])
     with top[0]:
         st.markdown(
             f"<div style='display:flex; align-items:center; gap:10px;'>"
@@ -546,14 +546,6 @@ def render_header():
         with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
                         use_container_width=True):
             render_settings()
-    with top[5]:
-        vuln = sum(1 for r in ss.results.values() if r["verdict"] == "취약")
-        burp = ("<span class='pill'>Burp</span> " if ss.use_burp else "")
-        st.markdown(
-            f"<div style='text-align:right; padding-top:6px; font-size:12px;"
-            f" color:{theme.MUTE};'>{burp}등급 "
-            f"<b style='color:{theme.INK};'>{compute_grade(ss.results)}</b> · 취약 "
-            f"{vuln}</div>", unsafe_allow_html=True)
     st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
                 f" margin:8px 0 16px;'>", unsafe_allow_html=True)
 
