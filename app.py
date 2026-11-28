@@ -750,9 +750,10 @@ def render_composer():
 # 작업하는 host 탭을 bringToFront 로 한 번 앞에 세운 뒤 그 탭을 screencast 한다
 # (앞으로 세우는 건 '대상 탭이 바뀔 때만' 1회 → 포커스 뺏는 루프가 아니라 안정적).
 _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
-<style>html,body{margin:0;background:#000;font:11px -apple-system,sans-serif}
-#v{width:100%;height:470px;object-fit:contain;background:#000}
-#s{color:#9a8f80;padding:6px 2px}</style></head><body>
+<style>html,body{margin:0;height:100%;background:#000;font:11px -apple-system,sans-serif}
+#v{width:100%;height:100%;object-fit:contain;background:#000;display:block}
+#s{position:absolute;left:8px;bottom:5px;color:#9a8f80;pointer-events:none}</style>
+</head><body>
 <img id="v"/><div id="s">영상 연결 중…</div>
 <script>
 (function(){
@@ -801,31 +802,21 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 
 def render_live():
     with st.container(border=True):
-        hc1, hc2 = st.columns([3, 1])
-        hc1.markdown(theme.panel_label("브라우저"), unsafe_allow_html=True)
-        # 진단 중지 — 스캔이 도는 동안에만 보인다
-        if ss.active_scan:
-            if hc2.button("진단 중지", use_container_width=True,
-                          key="stop_live", help="진행 중인 진단을 중지합니다"):
-                scan_store.request_stop(ss.active_scan)
-                ss.scan_queue = []
-                ss.current_action = "진단 중지 중…"
-                st.rerun()
+        st.markdown(theme.panel_label("브라우저"), unsafe_allow_html=True)
+        # 중지는 설정 줄의 통합 '진단 시작/중지' 버튼에서만 담당(여기선 버튼 제거).
         if ss.active_scan and ss.live_cdp_ws:
-            # 실시간 영상 — HTML 을 data URL 로 st.iframe 에 embed
+            # 실시간 영상 — CSS 가 iframe 박스를 16:9 로 맞춰 레터박스 제거.
             html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
             src = "data:text/html;base64," + base64.b64encode(html.encode()).decode()
             st.iframe(src, height=505)
         elif ss.live_shot:
-            # 실제 크롬 스크린샷을 16:9 박스에 표시 (뷰포트도 1280x720 로 고정됨 → 여백 없음)
             st.markdown(
                 f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
                 f" background:#000; width:100%; aspect-ratio:16/9; max-width:100%;"
                 f" overflow:hidden; display:flex; align-items:center;"
                 f" justify-content:center;'>"
                 f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
-                f" object-fit:contain;'/>"
-                f"</div>", unsafe_allow_html=True)
+                f" object-fit:contain;'/></div>", unsafe_allow_html=True)
         else:
             st.markdown(
                 f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
@@ -833,13 +824,22 @@ def render_live():
                 f" max-width:100%; overflow:hidden; display:flex;"
                 f" flex-direction:column; align-items:center; justify-content:center;"
                 f" gap:6px; color:{theme.MUTE};'>"
-                f"<div style='font-size:12px;'>브라우저 대기 중</div>"
-                f"</div>", unsafe_allow_html=True)
-        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
-        st.markdown(theme.step_log(ss.steps), unsafe_allow_html=True)
+                f"<div style='font-size:12px;'>브라우저 대기 중</div></div>",
+                unsafe_allow_html=True)
+
+        # 스텝 로그 — 토글(기본 접힘). key 로 폴링 rerun 에도 펼침 상태 보존.
+        if ss.steps:
+            _last = ss.steps[-1][1]
+            _sumry = f"진행 로그 · {len(ss.steps)}스텝 — 최근: {_last[:45]}"
+        else:
+            _sumry = "진행 로그 · 아직 없음"
+        if st.toggle(_sumry, key="log_open"):
+            st.markdown(theme.step_log(ss.steps), unsafe_allow_html=True)
+
+        # Burp 요청 수 — 토글 밖(항상 보임)
         st.markdown(
             f"<div style='display:flex; justify-content:space-between; font-size:11px;"
-            f" color:{theme.MUTE}; margin-top:8px;'>"
+            f" color:{theme.MUTE}; margin-top:6px;'>"
             f"<span>Burp 트래픽</span><span style='font-family:monospace;'>"
             f"요청 {ss.burp_count}</span></div>", unsafe_allow_html=True)
 

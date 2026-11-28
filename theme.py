@@ -108,6 +108,11 @@ def css() -> str:
     height:40px; padding:0 !important; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
+  /* 라이브 영상 iframe — 표시 박스를 16:9 로 맞춰 레터박스(검은 여백) 제거 */
+  [data-testid="stIFrame"]{{ width:100%; aspect-ratio:16/9; height:auto !important;
+    border:1px solid {BORDER}; border-radius:10px; overflow:hidden; background:#000; }}
+  [data-testid="stIFrame"] iframe{{ width:100% !important; height:100% !important;
+    border:0 !important; }}
   /* 페이로드·URL 등 코드/기술 용어 — D2Coding + 라운딩 배경 */
   code, kbd, pre, tt, div[data-testid="stCode"], div[data-testid="stCode"] * {{
     font-family:'D2Coding','D2Coding ligature',Consolas,'Courier New',monospace !important; }}

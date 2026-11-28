@@ -135,6 +135,7 @@ def launch_chrome(port: int, proxy: str | None = None) -> subprocess.Popen:
     udd.mkdir(parents=True, exist_ok=True)
     _clear_singleton_locks(udd)        # 이전 비정상 종료 대비 — 바로 재기동 가능하게
     args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={udd}",
+            "--window-size=1280,720", "--window-position=0,0",  # 16:9 고정(레터박스 최소화)
             *_EXTRA_FLAGS]
     if proxy:
         host = proxy.split("://", 1)[-1]   # http://127.0.0.1:8080 → 127.0.0.1:8080
