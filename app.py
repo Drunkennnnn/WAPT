@@ -47,6 +47,8 @@ st.markdown(
 
 ITEMS = load_items()
 CODES = {it["code"].upper(): it for it in ITEMS}
+_ALL_CODE = "__ALL__"                       # '전체 항목' 선택 센티넬(항목 목록 맨 아래)
+_ALL_LABEL = f"전체 {len(ITEMS)}개 항목 (순차 진단)"
 
 # 백그라운드 채팅 잡(응답 중지용) — job_id -> {status, reply, stop}
 _chat_jobs: dict[str, dict] = {}
@@ -399,7 +401,8 @@ def tool_start_scan(codes: list | None = None, intensity: str | None = None,
     if env in ("조치 전", "조치 후"):
         ss.env = env
     if not codes:                 # 항목 미지정 → 제어판에서 선택된 항목 사용
-        codes = [ss.selected]
+        codes = ([it["code"] for it in ITEMS] if ss.selected == _ALL_CODE
+                 else [ss.selected])
     valid, unknown = [], []
     for raw in codes:
         code = str(raw).strip().upper()
@@ -593,7 +596,12 @@ def render_header():
 
 
 def _start_scan_from_compose():
-    """제어 박스의 '진단 시작' — 백그라운드 스레드 실행(기존 흐름 그대로)."""
+    """제어 박스의 '진단 시작'. '전체 항목' 선택 시 21개를 순차 큐로 돌린다."""
+    if ss.selected == _ALL_CODE:
+        codes = [it["code"] for it in ITEMS]
+        ss.scan_queue = codes[1:]            # 나머지는 큐 → 완료 시 자동 연쇄
+        _begin_item_scan(codes[0], goto_live=True)
+        return
     sid = uuid.uuid4().hex
     scan_store.new_run(sid, ss.selected, ss.host)
     ss.active_scan = sid
@@ -615,7 +623,7 @@ def _advanced_panel():
         ss.login_url = st.text_input("로그인 URL (비우면 자동 탐색)", ss.login_url,
                                      placeholder="예: /loginForm.do")
         st.caption("계정은 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
-    ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500, ss.max_rounds, step=5)
+    ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 1000, ss.max_rounds, step=5)
     ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
 
 
@@ -683,9 +691,12 @@ def render_composer():
     attach_key = f"chat_attach_{nonce}"
     cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
     _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
-    cur_code = next((it["code"] for it in ITEMS if it["code"] == ss.selected),
-                    ITEMS[0]["code"])
-    _cur_name = next((it["name"] for it in ITEMS if it["code"] == cur_code), "")
+    if ss.selected == _ALL_CODE:
+        cur_code, _cur_name = "전체", f"{len(ITEMS)}개 항목"
+    else:
+        cur_code = next((it["code"] for it in ITEMS if it["code"] == ss.selected),
+                        ITEMS[0]["code"])
+        _cur_name = next((it["name"] for it in ITEMS if it["code"] == cur_code), "")
     _sm = {"전체 자동 순회": "전체", "특정 구역 집중": "특정구역"}.get(ss.scope_mode, "전체")
     _ulabel, _uhelp = _usage_chip_label()
 
@@ -706,23 +717,21 @@ def render_composer():
                        if TARGETS[tsel] is None else TARGETS[tsel])
         with cc[2].popover(f"항목 **{cur_code}**", use_container_width=False,
                            help=f"진단 항목 · 현재: {cur_code} {_cur_name}"):
-            labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
-            idx = next((i for i, it in enumerate(ITEMS) if it["code"] == ss.selected), 0)
+            # 항목 목록 '맨 아래'에 전체 진단 선택지(별도 버튼 대신). 고르고 ▶ 로 시작.
+            labels = [f"{it['code']} · {it['name']}" for it in ITEMS] + [_ALL_LABEL]
+            if ss.selected == _ALL_CODE:
+                idx = len(labels) - 1
+            else:
+                idx = next((i for i, it in enumerate(ITEMS)
+                            if it["code"] == ss.selected), 0)
             choice = st.selectbox("진단 항목", labels, index=idx,
                                   label_visibility="collapsed")
-            ss.selected = ITEMS[labels.index(choice)]["code"]
-            # ── 전체 항목 일괄 진단(순차 큐) ──
-            st.divider()
-            st.caption(f"전체 {len(ITEMS)}개 항목을 하나씩 순차 진단합니다 · "
-                       f"항목당 max rounds {ss.max_rounds} (고급에서 조정) · "
-                       "총 소요가 길어 자리를 비우지 않을 때 권장")
-            if st.button(f"전체 {len(ITEMS)}개 항목 진단 시작", use_container_width=True,
-                         type="primary", disabled=bool(ss.active_scan),
-                         key="scan_all_items"):
-                _codes = [it["code"] for it in ITEMS]
-                ss.scan_queue = _codes[1:]           # 나머지는 큐 → 완료 시 자동 연쇄
-                _begin_item_scan(_codes[0], goto_live=True)
-                st.rerun()
+            ss.selected = (_ALL_CODE if choice == _ALL_LABEL
+                           else ITEMS[labels.index(choice)]["code"])
+            if ss.selected == _ALL_CODE:
+                st.caption(f"전체 {len(ITEMS)}개를 하나씩 순차 진단합니다 · "
+                           f"항목당 max rounds {ss.max_rounds}(고급에서 조정) · "
+                           "소요가 길어 자리를 비우지 않을 때 권장 · ▶ 로 시작")
         with cc[3].popover(f"범위 **{_sm}**", use_container_width=False,
                            help=f"순회 범위 · 현재: {ss.scope_mode}"):
             modes = ["전체 자동 순회", "특정 구역 집중"]
