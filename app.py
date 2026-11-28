@@ -256,6 +256,46 @@ def run_scan(code: str):
     state_store.save(ss)   # 결과 저장 → 새로고침해도 유지
 
 
+def _begin_item_scan(code: str, goto_live: bool = False) -> bool:
+    """항목 하나를 백그라운드 스캔으로 시작한다. 이미 진행 중이면 False.
+
+    goto_live=True 면 라이브 화면을 볼 수 있게 '진단' 페이지로 전환한다
+    (네비 위젯 key 'page_nav' 도 함께 맞춰 전환이 실제로 반영되게 한다).
+    """
+    if ss.active_scan:
+        return False
+    ss.selected = code
+    sid = uuid.uuid4().hex
+    scan_store.new_run(sid, code, ss.host)
+    ss.active_scan = sid
+    state_store.save(ss)   # 진행 중 id 저장 → 새로고침해도 이 진단에 다시 붙음
+    threading.Thread(
+        target=agent_runner.run_scan_live,
+        args=(sid, ss.host, code, ss.max_rounds, scan_options()),
+        daemon=True,
+    ).start()
+    if goto_live:
+        ss.page = "진단"
+        ss.page_nav = "진단"
+    return True
+
+
+def _delete_result(code: str) -> None:
+    """특정 항목의 진단 결과를 지우고 파일에 반영한다."""
+    ss.results.pop(code, None)
+    state_store.save(ss)
+
+
+def _clear_all_results() -> None:
+    """모든 진단 기록을 지운다(파일까지 삭제)."""
+    ss.results = {}
+    ss.steps = []
+    ss.burp_count = 0
+    ss.current_action = "대기 중"
+    ss.last_error = None
+    state_store.clear()   # scan_history.json 삭제
+
+
 def compute_grade(results: dict) -> str:
     """점검 결과로 종합 등급(A/B/C/–)을 산출한다.
 
@@ -714,7 +754,8 @@ def _results_json() -> bytes:
 def _results_csv() -> bytes:
     """결과 행 목록을 CSV 바이트로 만든다(Excel 한글 대비 UTF-8 BOM)."""
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=_EXPORT_FIELDS)
+    # extrasaction="ignore": 평면 컬럼(_EXPORT_FIELDS)에 없는 키(findings 등)는 CSV 에서 제외
+    w = csv.DictWriter(buf, fieldnames=_EXPORT_FIELDS, extrasaction="ignore")
     w.writeheader()
     for row in _result_rows():
         w.writerow(row)
@@ -742,7 +783,7 @@ def render_results_page():
 
         # 결과 내보내기(JSON·CSV) — 토큰 없이 ss.results 직렬화만 수행
         _stamp = datetime.now().strftime("%Y%m%d_%H%M")
-        d1, d2, _sp = st.columns([1, 1, 3])
+        d1, d2, d3, _sp = st.columns([1, 1, 1, 2])
         d1.download_button("⬇ JSON 내보내기", data=_results_json(),
                            file_name=f"jm_results_{_stamp}.json",
                            mime="application/json",
@@ -751,6 +792,14 @@ def render_results_page():
                            file_name=f"jm_results_{_stamp}.csv",
                            mime="text/csv",
                            use_container_width=True, disabled=(done == 0))
+        # 전체 기록 삭제 — 되돌릴 수 없어 팝오버에서 한 번 더 확인
+        with d3.popover("🗑 기록 전체 삭제", use_container_width=True,
+                        disabled=(done == 0)):
+            st.caption("저장된 진단 기록을 '전부' 삭제합니다. 되돌릴 수 없습니다.")
+            if st.button("전체 삭제 확정", type="primary", use_container_width=True,
+                         key="confirm_clear_all"):
+                _clear_all_results()
+                st.rerun()
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
 
@@ -799,6 +848,20 @@ def render_results_page():
                         st.code(payload, language="text")
                 st.markdown(f"**근거(종합)** {r['evidence']}")
                 st.markdown(f"**조치** {r['remediation']}")
+
+                # 항목별 액션: 재진단 / 삭제
+                st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
+                a1, a2, _a = st.columns([1, 1, 3])
+                if a1.button("🔁 이 항목 재진단", key=f"rescan_{code}",
+                             use_container_width=True, disabled=bool(ss.active_scan)):
+                    if _begin_item_scan(code, goto_live=True):
+                        st.rerun()
+                with a2.popover("🗑 이 항목 삭제", use_container_width=True):
+                    st.caption(f"[{code}] 결과를 삭제합니다. 다시 점검하면 복구됩니다.")
+                    if st.button("삭제 확정", type="primary", use_container_width=True,
+                                 key=f"del_{code}"):
+                        _delete_result(code)
+                        st.rerun()
 
 
 def render_chat():
