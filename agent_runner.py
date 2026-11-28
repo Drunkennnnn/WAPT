@@ -274,6 +274,13 @@ def _demo_outcome(target: str, code: str) -> dict:
         "payload": "admin' OR '1'='1" if vulnerable else "",
         "evidence": "데모 데이터 — 실제로는 주통기 JSON 의 criteria 원문 인용으로 대체",
         "remediation": "데모 데이터 — 실제로는 해당 항목 remediation_methods 근거로 제시",
+        "findings": ([
+            {"verdict": "취약", "param": "joinAction.do?MEMBER_ID", "type": "에러기반",
+             "payload": "admin' OR '1'='1", "evidence": "ORA-01400 오류 노출(데모)"},
+            {"verdict": "취약", "param": "openMainSearch.do?keyword", "type": "UNION",
+             "payload": "' UNION SELECT banner,2 FROM v$version-- -",
+             "evidence": "Oracle 버전 문자열 추출(데모)"},
+        ] if vulnerable else []),
     }
     return {
         "steps": steps,
@@ -721,8 +728,16 @@ def _build_task(target: str, code: str, options: dict) -> str:
         "페이로드: <실제로 주입한 payload 원문, 없으면 -> / 근거: <criteria 대조 근거 + "
         "재현/반증 결과> / 조치: <remediation 권고>",
         "삽입위치·페이로드 는 공격을 수행한 항목이면 반드시 실제 값으로 채운다("
-        "주입하지 않은 관찰형 항목만 '-'). 페이로드에 ' / ' 를 쓰지 말고, 여러 개면 가장 "
-        "결정적인 하나만 적는다. 신뢰도는 재현/추출 증거가 있을 때만 '높음'.",
+        "주입하지 않은 관찰형 항목만 '-'). 위 한 줄의 삽입위치·페이로드는 '가장 결정적인 "
+        "하나'만 적고, 신뢰도는 재현/추출 증거가 있을 때만 '높음'.",
+        "그리고 '취약' 또는 '추가확인'으로 판단한 입력 지점을 '하나도 빠짐없이' 아래 목록으로 "
+        "적어라(여러 곳에서 취약을 찾았으면 전부, 양호뿐이면 목록 생략). 각 줄은 '- ' 로 "
+        "시작하고 필드는 ' / ' 로 구분한다:",
+        "[발견목록]\n"
+        "- 판정: <취약|추가확인> / 삽입위치: <URL·파라미터·입력칸> / 유형: <에러기반|UNION|"
+        "Boolean블라인드|시간기반|반사형|저장형|DOM|OS명령|SSTI|경로조작|기타> / "
+        "페이로드: <주입 payload 원문> / 결과: <관측된 결과 요약(추출값·에러·지연 등)>\n"
+        "- (포인트마다 한 줄씩, 발견한 만큼 전부)",
     ]
     return "\n".join(rules)
 
@@ -800,6 +815,7 @@ def _history_to_outcome(history, target: str, code: str, max_rounds: int = 0) ->
             "payload": _clean_dash(_strip_json_closer(_parse_field(final_text, "페이로드"))),
             "evidence": _strip_tail(_parse_field(final_text, "근거")) or final_text or "(근거 없음)",
             "remediation": _strip_tail(_parse_field(final_text, "조치")) or "(조치 권고 없음)",
+            "findings": _parse_findings(final_text),
         },
     }
 
@@ -828,6 +844,53 @@ def _parse_confidence(text: str) -> str:
     """결론에서 신뢰도(높음/중간/낮음)를 뽑는다. 없으면 빈 문자열."""
     m = re.search(r"신뢰도\s*[:：]\s*(높음|중간|낮음)", text or "")
     return m.group(1) if m else ""
+
+
+# 발견목록 한 줄의 라벨 → 결과 dict 키 매핑
+_FIND_KEYS = {"판정": "verdict", "삽입위치": "param", "유형": "type",
+              "페이로드": "payload", "결과": "evidence", "엔드포인트": "endpoint"}
+
+
+def _parse_findings(text: str) -> list[dict]:
+    """'[발견목록]' 이후의 '- ...' 줄들을 포인트별 발견 dict 리스트로 파싱한다.
+
+    각 줄: '- 판정: 취약 / 삽입위치: ... / 유형: ... / 페이로드: ... / 결과: ...'
+    형식을 못 지켜도 깨지지 않게 최대한 느슨하게 뽑는다.
+    """
+    m = re.search(r"\[?발견\s*목록\]?\s*[:：]?\s*(.*)$", text or "", re.S)
+    if not m:
+        return []
+    out = []
+    for raw in m.group(1).splitlines():
+        line = raw.strip()
+        if not line.startswith(("-", "•", "·", "*")):
+            continue
+        line = line.lstrip("-•·* \t").strip()
+        if not line or ":" not in line and "：" not in line:
+            continue
+        d = {}
+        for chunk in re.split(r"\s*/\s*", line):
+            chunk = chunk.replace("：", ":")
+            if ":" not in chunk:
+                continue
+            k, v = chunk.split(":", 1)
+            key = _FIND_KEYS.get(k.strip())
+            if key:
+                d[key] = v.strip()
+        if not d:
+            continue
+        # 정규화
+        d["verdict"] = d.get("verdict") or "추가확인"
+        d["param"] = _clean_dash(_strip_tail(d.get("param", "")))
+        d["payload"] = _clean_dash(_strip_json_closer(d.get("payload", "")))
+        d["type"] = _strip_tail(d.get("type", ""))
+        d["evidence"] = _strip_tail(d.get("evidence", ""))
+        # 전부 빈 값이면 버림
+        if any(d.get(k) for k in ("param", "payload", "evidence")):
+            out.append({"verdict": d["verdict"], "param": d["param"],
+                        "type": d["type"], "payload": d["payload"],
+                        "evidence": d["evidence"]})
+    return out
 
 
 def _parse_field(text: str, label: str) -> str:
