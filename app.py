@@ -53,7 +53,7 @@ def init_state():
     ss.setdefault("selected", ITEMS[0]["code"])
     ss.setdefault("max_rounds", 25)
     ss.setdefault("safe_scope", True)
-    ss.setdefault("intensity", "표준")           # 안전 | 표준 | 공세적
+    ss.setdefault("intensity", "중간")           # 낮음 | 중간 | 높음
     ss.setdefault("scope_mode", "전체 자동 순회")  # 전체 자동 순회 | 특정 구역 집중
     ss.setdefault("scope_focus", "")             # 특정 구역 집중 시 자유 설명
     ss.setdefault("running", False)
@@ -225,10 +225,10 @@ TARGETS = {"사용자 사이트": "54.116.236.139",
 def scan_options() -> dict:
     """현재 UI 설정을 에이전트 옵션 dict 로 만든다. 버튼·채팅 양쪽이 공유한다."""
     return {
-        "intensity": ss.intensity,          # 안전 | 표준 | 공세적
+        "intensity": ss.intensity,          # 낮음 | 중간 | 높음
         "scope_mode": ss.scope_mode,        # 전체 자동 순회 | 특정 구역 집중
         "scope_focus": ss.scope_focus,
-        "block_destructive": ss.intensity != "공세적",  # 공세적일 때만 파괴적 행위 허용
+        "block_destructive": ss.intensity != "높음",  # '높음'일 때만 파괴적 행위 허용
         "block_out_of_scope": ss.safe_scope,
         "login_id": ss.login_id, "login_pw": ss.login_pw, "login_url": ss.login_url,
         "crawled_urls": ss.crawled_urls,
@@ -529,8 +529,10 @@ def render_header():
         st.segmented_control("페이지", ["진단", "결과"], key="page_nav",
                              on_change=_go_page, label_visibility="collapsed")
     with top[2]:
-        with st.popover("⚙ 진단 설정", use_container_width=True):
-            render_control()
+        # 모달(dialog)로 열어, '진단 시작'(st.rerun) 시 자동으로 닫히게 한다.
+        # (st.popover 는 안쪽 버튼을 눌러도 서버에서 닫을 방법이 없다.)
+        if st.button("⚙ 진단 설정", use_container_width=True):
+            _settings_dialog()
     with top[3]:
         with st.popover("🕸 사이트 크롤", use_container_width=True):
             render_crawl()
@@ -548,6 +550,12 @@ def render_header():
             f"{vuln}</div>", unsafe_allow_html=True)
     st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
                 f" margin:8px 0 16px;'>", unsafe_allow_html=True)
+
+
+@st.dialog("진단 설정", width="large")
+def _settings_dialog():
+    """진단 설정을 모달로 연다. 안쪽 '진단 시작'이 st.rerun 하면 모달이 자동으로 닫힌다."""
+    render_control()
 
 
 def render_control():
@@ -581,12 +589,12 @@ def render_control():
         ss.selected = ITEMS[labels.index(choice)]["code"]
 
         # 진단 수준 (공격 강도)
-        lvls = ["안전", "표준", "공세적"]
+        lvls = ["낮음", "중간", "높음"]
         ss.intensity = st.selectbox("진단 수준 (공격 강도)", lvls,
                                     index=lvls.index(ss.intensity))
-        st.caption({"안전": "비파괴 탐지만 — 징후만 관찰",
-                    "표준": "일반 페이로드로 취약 증명 (파괴 X)",
-                    "공세적": "⚠ 웹쉘·적극 익스플로잇까지 (허가 대상만)"}[ss.intensity])
+        st.caption({"낮음": "비파괴 탐지만 — 징후만 관찰",
+                    "중간": "일반 페이로드로 취약 증명 (파괴 X)",
+                    "높음": "⚠ 적극 익스플로잇·데이터 추출까지 (허가 대상만)"}[ss.intensity])
 
         # 순회 범위
         modes = ["전체 자동 순회", "특정 구역 집중"]
