@@ -62,7 +62,7 @@ def init_state():
     ss.setdefault("steps", [tuple(s) if isinstance(s, list) else s
                             for s in saved.get("steps", [])])
     ss.setdefault("burp_count", saved.get("burp_count", 0))
-    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, confidence, endpoint, param, payload, evidence, remediation, findings:[...]}}
+    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, confidence, endpoint, param, payload, evidence, remediation, findings:[...], wire_evidence:[...]}}
     ss.setdefault("current_action", saved.get("current_action", "대기 중"))
     ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
     # 도는 스캔 id 를 복원 → 새로고침해도 진행 중 진단에 다시 붙어 결과가 유실되지 않음
@@ -848,6 +848,29 @@ def render_results_page():
                         st.code(payload, language="text")
                 st.markdown(f"**근거(종합)** {r['evidence']}")
                 st.markdown(f"**조치** {r['remediation']}")
+
+                # 원문 증적: 결정적 체크가 캡처한 '실제 요청/응답'(모델 자기보고 검증용)
+                wire = r.get("wire_evidence") or []
+                if wire:
+                    st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
+                    st.markdown(f"**📄 원문 증적 — 실제 요청/응답 {len(wire)}건** "
+                                "(결정적 체크가 Burp 경유로 캡처)")
+                    tabs = st.tabs([f"증적 {i + 1}" for i in range(len(wire))])
+                    for tab, ev in zip(tabs, wire):
+                        with tab:
+                            head = f"{ev.get('verdict', '')} · `{ev.get('endpoint', '')}`"
+                            if ev.get("param"):
+                                head += f" · 파라미터 `{ev['param']}`"
+                            st.markdown(head)
+                            if ev.get("payload"):
+                                st.code(ev["payload"], language="text")
+                            if ev.get("evidence"):
+                                st.caption(f"근거: {ev['evidence']}")
+                            cq, cs = st.columns(2)
+                            cq.caption("요청 (Request)")
+                            cq.code(ev.get("request") or "(캡처 없음)", language="http")
+                            cs.caption("응답 (Response)")
+                            cs.code(ev.get("response") or "(캡처 없음)", language="http")
 
                 # 항목별 액션: 재진단 / 삭제
                 st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
