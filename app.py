@@ -10,6 +10,7 @@ import base64
 import csv
 import io
 import json
+import re
 import threading
 import time
 import uuid
@@ -805,6 +806,28 @@ def _results_csv() -> bytes:
     return buf.getvalue().encode("utf-8-sig")
 
 
+_CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+
+
+def _md_safe(text: str) -> str:
+    """st.markdown 이 '$…$' 를 LaTeX 수식으로 렌더하지 않게 $ 를 이스케이프한다."""
+    return (text or "").replace("$", "\\$")
+
+
+def _readable_evidence(text: str) -> str:
+    """LLM 근거(한 덩어리 blob)를 읽기 좋은 마크다운으로 구조화한다(화면 렌더용, 파일 아님).
+
+    - $ 이스케이프(${7*7} 등이 수식으로 깨지는 것 방지)
+    - [섹션] 머리표 → 굵게 + 문단 분리
+    - 원문자 번호(①②…) → 줄바꿈해 목록처럼
+    """
+    s = _md_safe(text)
+    s = re.sub(r"\s*(\[[^\]\n]{1,40}\])\s*", r"\n\n**\1** ", s)
+    for ch in _CIRCLED:
+        s = s.replace(ch, f"\n\n{ch} ")
+    return s.strip()
+
+
 def render_results_page():
     """결과 전용 페이지 — 요약 + 항목별 상세."""
     done = len(ss.results)
@@ -896,8 +919,9 @@ def render_results_page():
                     if payload:
                         st.markdown("**사용한 페이로드**")
                         st.code(payload, language="text")
-                st.markdown(f"**근거(종합)** {r['evidence']}")
-                st.markdown(f"**조치** {r['remediation']}")
+                st.markdown("**근거(종합)**")
+                st.markdown(_readable_evidence(r["evidence"]))
+                st.markdown(f"**조치** {_md_safe(r['remediation'])}")
 
                 # 원문 증적: 결정적 체크가 캡처한 '실제 요청/응답'(모델 자기보고 검증용)
                 wire = r.get("wire_evidence") or []
