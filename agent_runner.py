@@ -238,6 +238,9 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
 
     try:
         outcome = start_scan(target, item_code, max_rounds, options)
+        # 원문 증적 수집 — 결정적 체크로 '실제 요청/응답'을 캡처해 발견에 붙인다
+        # (브라우저 스캔은 그대로 두고 그 위에 재현 가능한 와이어 증거를 얹는다)
+        _attach_wire_evidence(scan_id, outcome, target, item_code, options)
         scan_store.set_done(scan_id, outcome)
     except Exception as e:
         scan_store.set_error(scan_id, f"{type(e).__name__}: {e}")
@@ -255,6 +258,44 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
                 live_browser.cleanup_profile(chrome_proc)
             except Exception:
                 pass
+
+
+def _attach_wire_evidence(scan_id: str, outcome: dict, target: str,
+                          code: str, options: dict) -> None:
+    """결정적 체크(evidence.collect)로 '실제 요청/응답 원문'을 캡처해 결과에 붙인다.
+
+    브라우저 LLM 스캔의 '자기보고' 발견과 별개로, Burp 경유 실제 트래픽에서 payload 가
+    들어간 요청/응답을 매칭해 재현 가능한 증거를 만든다(환각 검증용).
+    outcome["result"]["wire_evidence"] = [{verdict,endpoint,param,payload,
+                                           evidence,request,response}, ...]
+    실패해도 스캔 결과엔 영향 없음(증적은 '추가' 정보).
+    """
+    import scan_store
+    if DEMO:
+        return
+    c = (code or "").upper()
+    try:
+        import evidence
+        from checks.items import REGISTRY
+    except Exception:
+        return
+    if c not in REGISTRY:   # 결정적 체크가 없는 항목은 건너뜀
+        return
+
+    def _add(tag, text):
+        scan_store.add_step(scan_id, "act" if tag == "act" else "obs", text)
+
+    try:
+        scan_store.add_step(scan_id, "act",
+                            "원문 증적 수집 — 결정적 체크로 실제 요청/응답 캡처…")
+        collected = evidence.collect(c, target, options, add_step=_add)
+        evs = collected.get("evidences", []) or []
+        outcome.setdefault("result", {})["wire_evidence"] = evs
+        scan_store.add_step(scan_id, "obs",
+            f"원문 증적 {len(evs)}건 확보 (결정적 체크 요청 {collected.get('req_count', 0)}건)")
+    except Exception as e:
+        scan_store.add_step(scan_id, "obs",
+            f"원문 증적 수집 실패(스캔 결과엔 영향 없음): {type(e).__name__}: {e}")
 
 
 def _demo_outcome(target: str, code: str) -> dict:
