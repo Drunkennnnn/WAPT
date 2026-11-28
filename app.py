@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime
 
 import streamlit as st
+from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
 
 import theme
 import agent_runner
@@ -46,6 +47,9 @@ st.markdown(
 
 ITEMS = load_items()
 CODES = {it["code"].upper(): it for it in ITEMS}
+
+# 백그라운드 채팅 잡(응답 중지용) — job_id -> {status, reply, stop}
+_chat_jobs: dict[str, dict] = {}
 GO_WORDS = ("ㄱ", "ㄱㄱ", "go", "GO", "시작", "점검", "ㅅㅈ")
 
 
@@ -74,6 +78,7 @@ def init_state():
     # 도는 스캔 id 를 복원 → 새로고침해도 진행 중 진단에 다시 붙어 결과가 유실되지 않음
     ss.setdefault("active_scan", saved.get("active_scan"))
     ss.setdefault("scan_queue", [])         # 채팅으로 여러 항목 요청 시 순차 실행 대기열(세션 한정)
+    ss.setdefault("chat_active", None)       # 처리 중인 채팅 job_id (중지 가능)
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
     ss.setdefault("usage_info", None)       # OpenRouter 키 사용량·잔여 크레딧 조회 결과
     ss.setdefault("crawled_urls", [])        # 크롤러가 수집한 점검 대상 URL
@@ -137,7 +142,24 @@ def sync_active_scan():
     state_store.save(ss)   # 완료/오류 결과를 파일에 저장 → 새로고침해도 유지
 
 
+def sync_chat():
+    """백그라운드 채팅 잡이 끝났으면 응답을 대화에 반영한다(메인 스레드 전용)."""
+    jid = ss.get("chat_active")
+    if not jid:
+        return
+    j = _chat_jobs.get(jid)
+    if j is None:
+        ss.chat_active = None
+        return
+    if j.get("status") == "done":
+        ss.messages.append({"role": "assistant",
+                            "content": j.get("reply") or "(빈 응답)"})
+        _chat_jobs.pop(jid, None)
+        ss.chat_active = None
+
+
 sync_active_scan()
+sync_chat()
 
 
 # ── API 키 · 모델 설정 (모델 칩 팝오버에 담김) ───────────────
@@ -465,10 +487,12 @@ def current_settings() -> dict:
             "selected": ss.selected}
 
 
-def handle_chat(text: str, history: list, images: list | None = None) -> str:
+def handle_chat(text: str, history: list, images: list | None = None,
+                stop_check=None) -> str:
     if chat_agent.is_available():
         return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS,
-                               settings=current_settings(), images=images)
+                               settings=current_settings(), images=images,
+                               stop_check=stop_check)
     # 키가 없으면 예전 규칙 기반 명령으로 대체
     return handle_command(text) + (
         "\n\n_LLM 대화를 쓰려면 `.env` 에 `OPENROUTER_API_KEY` 를 넣고 재시작해._")
@@ -605,8 +629,8 @@ def render_composer():
     s = config.get_settings()
     ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
     with st.container(border=True):
-        # ── 설정 칩 바 ──
-        ch = st.columns([1, 1, 0.95, 1, 0.65, 1.25, 0.95, 0.85])
+        # ── 상단 설정 칩: 대상·항목·범위·Burp·고급 (모델·사용량·강도는 입력 툴바로) ──
+        ch = st.columns([1.2, 1, 1, 0.95, 0.9])
         cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
         with ch[0].popover(f"대상 · {cur_t}", use_container_width=True):
             tnames = list(TARGETS)
@@ -621,27 +645,17 @@ def render_composer():
             choice = st.selectbox("진단 항목", labels, index=idx,
                                   label_visibility="collapsed")
             ss.selected = ITEMS[labels.index(choice)]["code"]
-        with ch[2].popover(f"강도 · {ss.intensity}", use_container_width=True):
-            lvls = ["낮음", "중간", "높음"]
-            ss.intensity = st.radio("진단 수준", lvls, index=lvls.index(ss.intensity),
-                help="낮음=징후만 / 중간=취약 증명(비파괴) / 높음=적극 익스플로잇·추출(허가 대상만)")
         _sm = {"전체 자동 순회": "전체", "특정 구역 집중": "특정구역"}.get(ss.scope_mode, "전체")
-        with ch[3].popover(f"범위 · {_sm}", use_container_width=True):
+        with ch[2].popover(f"범위 · {_sm}", use_container_width=True):
             modes = ["전체 자동 순회", "특정 구역 집중"]
             ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode))
             ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
                                             placeholder="예: 로그인/검색 페이지 위주")
                               if ss.scope_mode == "특정 구역 집중" else "")
-        with ch[4]:
-            ss.use_burp = st.toggle("Burp", ss.use_burp,
+        with ch[3]:
+            ss.use_burp = st.toggle("Burp 경유", ss.use_burp,
                                     help="Burp 를 127.0.0.1:8080 에 먼저 띄울 것")
-        with ch[5].popover(f"모델 · {s.llm_model.split('/')[-1]}", use_container_width=True):
-            with st.container(height=300):
-                _render_model_panel(s)
-        with ch[6].popover("사용량", use_container_width=True):
-            with st.container(height=260):
-                _render_usage(s)
-        with ch[7].popover("고급", use_container_width=True):
+        with ch[4].popover("고급", use_container_width=True):
             t1, t2 = st.tabs(["고급 설정", "사이트 크롤"])
             with t1:
                 with st.container(height=320):
@@ -670,21 +684,53 @@ def render_composer():
                     with st.chat_message(m["role"]):
                         st.markdown(m["content"])
 
-        # ── 입력 바: ＋(첨부) / 메시지 / ↑(전송) ──
-        _hr()
-        with st.form("composer_chat", clear_on_submit=True, border=False):
-            with st.expander("＋ 파일 첨부"):
-                up = st.file_uploader("첨부", accept_multiple_files=True,
-                                      label_visibility="collapsed",
-                                      help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            bc1, bc2 = st.columns([9, 0.9])
-            msg = bc1.text_input("메시지", label_visibility="collapsed",
-                                 placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
-                                             "(예: SI 진단해줘 / SI 결과 알려줘)")
-            sent = bc2.form_submit_button("↑", use_container_width=True, type="primary")
-        if sent:
-            _submit_chat(msg, up)
-            st.rerun()
+        # ── 입력 영역(대화창 스타일) — 처리 중엔 ⏹(중지) ──
+        _hr("6px 0")
+        if ss.get("chat_active"):
+            sc1, sc2 = st.columns([12, 1])
+            sc1.markdown(f"<div style='padding-top:8px; color:{theme.MUTE};'>"
+                         f"답변 생성 중…</div>", unsafe_allow_html=True)
+            if sc2.button("⏹", use_container_width=True, help="응답 중지"):
+                j = _chat_jobs.get(ss.chat_active)
+                if j:
+                    j["stop"] = True                  # 다음 라운드에 스레드도 중단
+                _chat_jobs.pop(ss.chat_active, None)   # 결과 폐기 → UI 즉시 중지
+                ss.messages.append({"role": "assistant", "content": "(중지됨)"})
+                ss.chat_active = None
+                st.rerun()
+        else:
+            # 입력 툴바(폼 밖, 즉시 반영): ＋첨부 · 모델 · 사용량 · 강도
+            nonce = ss.get("attach_nonce", 0)
+            attach_key = f"chat_attach_{nonce}"
+            tb = st.columns([0.5, 1.7, 1, 1, 4])
+            with tb[0].popover("＋", use_container_width=True, help="파일 첨부"):
+                st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
+                                 label_visibility="collapsed",
+                                 help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
+            with tb[1].popover(f"모델 · {s.llm_model.split('/')[-1]}",
+                               use_container_width=True):
+                with st.container(height=300):
+                    _render_model_panel(s)
+            with tb[2].popover("사용량", use_container_width=True):
+                with st.container(height=260):
+                    _render_usage(s)
+            with tb[3].popover(f"강도 · {ss.intensity}", use_container_width=True):
+                lvls = ["낮음", "중간", "높음"]
+                ss.intensity = st.radio("진단 수준", lvls, index=lvls.index(ss.intensity),
+                    help="낮음=징후만 / 중간=취약 증명(비파괴) / 높음=적극 익스플로잇·추출(허가 대상만)")
+            # 텍스트 + ↑(작게). Enter 로도 전송.
+            with st.form("composer_chat", clear_on_submit=True, border=False):
+                fc1, fc2 = st.columns([16, 1])
+                msg = fc1.text_input("메시지", label_visibility="collapsed",
+                                     placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
+                                                 "(예: SI 진단해줘 / SI 결과 알려줘)")
+                sent = fc2.form_submit_button("↑", use_container_width=True,
+                                              type="primary")
+            if sent:
+                _submit_chat(msg, ss.get(attach_key))
+                ss.attach_nonce = nonce + 1           # 첨부 입력 초기화
+                st.rerun()
+                st.rerun()
 
 
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
@@ -1095,19 +1141,39 @@ def render_chat_history():
                     st.markdown(m["content"])
 
 
+def _run_chat_job(job_id: str, text: str, history: list, images) -> None:
+    """백그라운드 스레드에서 채팅을 처리한다(ScriptRunContext 부착으로 ss 접근 가능).
+
+    결과는 _chat_jobs[job_id] 에 담고, 메인 스레드(sync_chat)가 대화에 반영한다.
+    """
+    def _stop() -> bool:
+        j = _chat_jobs.get(job_id)
+        return bool(j and j.get("stop"))
+    try:
+        reply = handle_chat(text, history, images=images, stop_check=_stop)
+    except Exception as e:
+        reply = f"오류: {type(e).__name__} — {e}"
+    j = _chat_jobs.get(job_id)
+    if j is not None:
+        j["reply"] = reply
+        j["status"] = "done"
+
+
 def _submit_chat(text: str, files) -> None:
-    """채팅 전송 처리 — 첨부는 전부 디스크 보관, 이미지만 LLM 비전에 전달."""
+    """채팅 전송 — 첨부는 전부 디스크 보관(이미지만 비전). 응답은 '백그라운드'로 처리해 중지 가능."""
+    if ss.get("chat_active"):
+        return                                        # 이미 처리 중이면 무시
     text = text or ""
     images, saved = [], []
     for f in files or []:
         name = getattr(f, "name", "file")
         data = f.getvalue()
         try:
-            file_store.save("uploads", name, data)   # 모든 첨부 디스크 보관(파일 탭)
+            file_store.save("uploads", name, data)
         except Exception:
             pass
         saved.append(name)
-        if name.lower().endswith(_IMG_EXT):           # 이미지만 비전으로
+        if name.lower().endswith(_IMG_EXT):
             mime = getattr(f, "type", "") or "image/png"
             images.append(f"data:{mime};base64,{base64.b64encode(data).decode()}")
     if not (text.strip() or saved):
@@ -1115,9 +1181,14 @@ def _submit_chat(text: str, files) -> None:
     history = list(ss.messages)
     note = f"  _[첨부 {len(saved)}개: {', '.join(saved)}]_" if saved else ""
     ss.messages.append({"role": "user", "content": (text or "(첨부만)") + note})
-    with st.spinner("처리 중…"):
-        reply = handle_chat(text, history, images=images or None)
-    ss.messages.append({"role": "assistant", "content": reply})
+    # 백그라운드 스레드로 처리(ctx 부착 → 스레드에서도 ss/도구 정상). 중지 버튼으로 멈춤.
+    job_id = uuid.uuid4().hex
+    _chat_jobs[job_id] = {"status": "running", "reply": None, "stop": False}
+    ss.chat_active = job_id
+    t = threading.Thread(target=_run_chat_job,
+                         args=(job_id, text, history, images or None), daemon=True)
+    add_script_run_ctx(t, get_script_run_ctx())
+    t.start()
 
 
 # ── 페이지 라우팅 ────────────────────────────────────────
@@ -1149,6 +1220,11 @@ else:
 if not ss.active_scan and ss.get("scan_queue"):
     _next = ss.scan_queue.pop(0)
     _begin_item_scan(_next)
+    st.rerun()
+
+# ── 백그라운드 채팅 처리 중이면 짧게 폴링(응답 도착/중지 반영) ──
+if ss.get("chat_active"):
+    time.sleep(0.5)
     st.rerun()
 
 # ── 백그라운드 진단이 도는 동안 짧은 주기로 폴링(라이브 갱신) ──
