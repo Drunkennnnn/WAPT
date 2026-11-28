@@ -1030,7 +1030,9 @@ def _parse_findings(text: str) -> list[dict]:
         if not line or ":" not in line and "：" not in line:
             continue
         d = {}
-        for chunk in re.split(r"\s*/\s*", line):
+        # 필드 구분자는 ' / '(양옆 공백) 뿐 — 공백 없는 '/'(URL·경로 안 슬래시)는
+        # 구분자로 먹지 않게 공백을 필수로 둔다(삽입위치가 "http:" 로 잘리던 버그 수정).
+        for chunk in re.split(r"\s+/\s+", line):
             chunk = chunk.replace("：", ":")
             if ":" not in chunk:
                 continue
@@ -1055,7 +1057,8 @@ def _parse_findings(text: str) -> list[dict]:
 
 
 def _parse_field(text: str, label: str) -> str:
-    m = re.search(rf"{label}\s*[:：]\s*(.+?)(?:\s*/\s*\w+\s*[:：]|$)", text or "")
+    # 다음 필드 경계도 ' / 라벨:' (양옆 공백) 로만 인식 — 값 안의 URL/경로 '/' 보존.
+    m = re.search(rf"{label}\s*[:：]\s*(.+?)(?:\s+/\s+\w+\s*[:：]|$)", text or "")
     return m.group(1).strip() if m else ""
 
 
