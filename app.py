@@ -1,11 +1,10 @@
 """
-JM컬렉션 웹 취약점 AI 자율진단 — 운영 콘솔 (스켈레톤).
+WAPT Console — 웹 애플리케이션 취약점 점검 운영 콘솔.
 
 실행:  streamlit run app.py
 
-지금은 더미 데이터로 UI 가 돈다. DeepSeek + browser-use + Burp 실제 연결은
-agent_runner.py 한 곳에만 넣으면 된다 (DEMO=False). 이 대시보드는 '조작·관측
-패널'일 뿐, 진단 자체는 수행하지 않는다.
+browser-use + Burp + OpenRouter 에이전트를 조작·관측하는 패널. 실제 진단은
+agent_runner.py 가 수행하며(DEMO=False), DEMO=True 면 더미 데이터로 UI 가 돈다.
 """
 import base64
 import csv
@@ -28,7 +27,7 @@ import model_config
 import crawler
 from jutonggi import load_items
 
-st.set_page_config(page_title="JM컬렉션 AI 자율진단 콘솔", layout="wide")
+st.set_page_config(page_title="WAPT Console", layout="wide")
 st.markdown(theme.css(), unsafe_allow_html=True)
 # Streamlit 기본 툴바/푸터 숨기고 본문 위 여백 확보 (깔끔하게)
 st.markdown(
@@ -223,6 +222,8 @@ def _render_usage(s):
 
 
 # 진단 대상 프리셋 (사용자/관리자 사이트)
+# TODO(범용화): 이 고정 IP 와 agent_runner._AUTHORIZATION 의 'JM Collection' 문구는
+#   '엔게이지먼트(진단 대상) 설정'이다. 추후 설정 파일/입력으로 분리해 제품에서 떼어낸다.
 TARGETS = {"사용자 사이트": "54.116.236.139",
            "관리자 사이트": "3.37.85.177",
            "직접 입력": None}
@@ -515,7 +516,7 @@ def render_header():
         st.markdown(
             f"<div style='display:flex; align-items:center; gap:10px;'>"
             f"<span style='font-size:19px; font-weight:600; color:{theme.INK};'>"
-            f"JM컬렉션 웹 취약점 AI 자율진단 콘솔</span></div>",
+            f"WAPT Console</span></div>",
             unsafe_allow_html=True)
     with top[1]:
         # 페이지 전환은 콜백으로 처리한다.
@@ -819,11 +820,11 @@ def render_results_page():
         _stamp = datetime.now().strftime("%Y%m%d_%H%M")
         d1, d2, d3, _sp = st.columns([1, 1, 1, 2])
         d1.download_button("⬇ JSON 내보내기", data=_results_json(),
-                           file_name=f"jm_results_{_stamp}.json",
+                           file_name=f"wapt_results_{_stamp}.json",
                            mime="application/json",
                            use_container_width=True, disabled=(done == 0))
         d2.download_button("⬇ CSV 내보내기", data=_results_csv(),
-                           file_name=f"jm_results_{_stamp}.csv",
+                           file_name=f"wapt_results_{_stamp}.csv",
                            mime="text/csv",
                            use_container_width=True, disabled=(done == 0))
         # 전체 기록 삭제 — 되돌릴 수 없어 팝오버에서 한 번 더 확인
