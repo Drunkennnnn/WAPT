@@ -629,103 +629,44 @@ _INT_DOT = {"낮음": "🟢", "중간": "🟠", "높음": "🔴"}
 
 
 def _usage_chip_label() -> tuple[str, str]:
-    """작성 바 사용량 칩 — 💳 + 사용률 색점(상시 암시) 과 help(이름+현재값)."""
+    """사용량 칩 라벨(텍스트만)과 help(상세). 한도 있으면 사용률 %를 라벨에 노출."""
     info = ss.get("usage_info")
     if info:
         used, limit = info.get("usage"), info.get("limit")
         if isinstance(limit, (int, float)) and limit > 0 and isinstance(used, (int, float)):
             pct = used / limit
-            dot = "🔴" if pct >= 0.9 else ("🟠" if pct >= 0.7 else "🟢")
-            return (f"💳{dot}",
+            return (f"사용량 **{pct * 100:.0f}%**",
                     f"API 사용량 · ${used:.2f}/${limit:.0f} ({pct * 100:.0f}%)")
         if isinstance(used, (int, float)):
-            return "💳⚪", f"API 사용량 · ${used:.4f} 사용 · 한도 무제한"
-    return "💳", "API 사용량 · 미조회(열어서 ‘새로고침’)"
+            return "**사용량**", f"API 사용량 · ${used:.4f} 사용 · 한도 무제한"
+    return "**사용량**", "API 사용량 · 미조회(열어서 ‘새로고침’)"
 
 
 def render_composer():
-    """제어 + 채팅 입력을 '한 박스'로 통합 — Claude Code 입력바처럼 설정은 '칩'(팝오버)으로.
+    """모든 컨트롤을 '채팅 입력창 바로 위 한 줄 pill'로 모은 통합 작성 바.
 
-    칩: 대상·항목·강도·범위·Burp·모델·사용량·고급(크롤 포함). 눌러서 바꾸고 현재값을 라벨에 표시.
-    입력 바: ＋(첨부) · 메시지 · ↑(전송, Enter 도 전송). ss.* 키·scan_options() 계약 유지.
+    칩(좌→우): 첨부＋ 대상🎯 항목📋 범위🧭 강도⚡ Burp 모델◆ 사용량💳 고급⚙ 진단시작▶.
+    각 칩은 아이콘+라벨(+현재값), 눌러서 바꾸고 팝오버 안에서 상세 선택. '진단 시작'만 아이콘(▶).
+    입력 줄: 메시지 + ↑(전송, Enter 도). ss.* 키·scan_options()·usage_donut 계약 유지.
     """
     s = config.get_settings()
     ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
-    with st.container(border=True):
-        # 설정 줄 아이콘 버튼 스코프 마커(theme: .wapt-ctrlbar).
-        st.markdown("<span class='wapt-ctrlbar'></span>", unsafe_allow_html=True)
-        # ── 설정 7요소를 '한 줄'로, 바에는 '아이콘만' 노출(이름·현재값은 help 툴팁) ──
-        #    대상🎯 항목📋 범위🧭 Burp🛡 고급⚙ 시작▶/중지⏸. 선택지·설명은 팝오버 안.
-        ch = st.columns([1, 1, 1, 1, 1, 1, 18], gap="small")
-        cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
-        _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
-        with ch[0].popover("🎯", use_container_width=True,
-                           help=f"진단 대상 · 현재: {_tshort} ({ss.host})"):
-            tnames = list(TARGETS)
-            tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
-            ss.host = (st.text_input("호스트 직접 입력", ss.host)
-                       if TARGETS[tsel] is None else TARGETS[tsel])
-        cur_code = next((it["code"] for it in ITEMS if it["code"] == ss.selected),
-                        ITEMS[0]["code"])
-        _cur_name = next((it["name"] for it in ITEMS if it["code"] == cur_code), "")
-        with ch[1].popover("📋", use_container_width=True,
-                           help=f"진단 항목 · 현재: {cur_code} {_cur_name}"):
-            labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
-            idx = next((i for i, it in enumerate(ITEMS) if it["code"] == ss.selected), 0)
-            choice = st.selectbox("진단 항목", labels, index=idx,
-                                  label_visibility="collapsed")
-            ss.selected = ITEMS[labels.index(choice)]["code"]
-        _sm = {"전체 자동 순회": "전체", "특정 구역 집중": "특정구역"}.get(ss.scope_mode, "전체")
-        with ch[2].popover("🧭", use_container_width=True,
-                           help=f"순회 범위 · 현재: {ss.scope_mode}"):
-            modes = ["전체 자동 순회", "특정 구역 집중"]
-            ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode))
-            ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
-                                            placeholder="예: 로그인/검색 페이지 위주")
-                              if ss.scope_mode == "특정 구역 집중" else "")
-        with ch[3]:
-            # Burp: 토글 유지, 라벨은 🛡 아이콘만. on/off 는 스위치 채움으로 표시.
-            ss.use_burp = st.toggle(
-                "🛡", ss.use_burp,
-                help=f"Burp 프록시 경유(127.0.0.1:8080 선실행) · 현재: "
-                     f"{'켜짐' if ss.use_burp else '꺼짐'}")
-        with ch[4].popover("⚙", use_container_width=True,
-                           help="고급 설정 · 사이트 크롤"):
-            t1, t2 = st.tabs(["고급 설정", "사이트 크롤"])
-            with t1:
-                with st.container(height=320):
-                    _advanced_panel()
-            with t2:
-                render_crawl()
-        # 진단 시작/중지를 상태형 '단일 아이콘 버튼'으로 — active_scan 여부로 토글
-        if ss.active_scan:
-            if ch[5].button("⏸", use_container_width=True,
-                            help="진행 중인 진단 중지(협조적 — 브라우저를 닫아 다음 "
-                                 "가능 지점에서 멈춥니다. 즉시 강제종료는 아님)"):
-                scan_store.request_stop(ss.active_scan)
-                ss.scan_queue = []
-                ss.current_action = "진단 중지 중…"
-                st.rerun()
-        else:
-            if ch[5].button("▶", use_container_width=True, type="primary",
-                            help="진단 시작(현재 설정 적용)"):
-                _start_scan_from_compose()
-                st.rerun()
 
-        # ── 대화 기록(박스 안 스크롤 — 설정 위로 안 올라가게) ──
-        if ss.messages:
-            _hr()
-            with st.container(height=240, border=False):
-                for m in ss.messages[-20:]:
-                    with st.chat_message(m["role"]):
-                        st.markdown(m["content"])
+    # ── 대화 기록 — 바 '위'에, 독립 스크롤(바를 밀어내지 않게 normal flow) ──
+    if ss.messages:
+        with st.container(height=240, border=False):
+            for m in ss.messages[-20:]:
+                with st.chat_message(m["role"]):
+                    st.markdown(m["content"])
 
-    # ── 입력 바 — 제어 박스와 '분리된 별도 둥근 pill'(아이콘+입력+전송 한 줄). ──
-    #    처리 중엔 ⏹(중지). CSS 로 한 바처럼 보이게(theme: .wapt-inputbar).
+    # 모델 끝단어(뒤 2토큰) — 예: deepseek-v4.1-flash → v4.1-flash
+    _mshort = "-".join(s.llm_model.split("/")[-1].split("-")[-2:])
+
+    # ── 생성 중: 바에 '답변 생성 중' + ⏹(중지) ──
     if ss.get("chat_active"):
         with st.container(border=True):
-            st.markdown("<span class='wapt-inputbar'></span>", unsafe_allow_html=True)
-            sc1, sc2 = st.columns([13, 1])
+            st.markdown("<span class='wapt-bar'></span>", unsafe_allow_html=True)
+            sc1, sc2 = st.columns([18, 1])
             sc1.markdown(f"<div style='padding-top:8px; color:{theme.MUTE};'>"
                          f"답변 생성 중…</div>", unsafe_allow_html=True)
             if sc2.button("⏹", use_container_width=True, help="응답 중지"):
@@ -736,47 +677,101 @@ def render_composer():
                 ss.messages.append({"role": "assistant", "content": "(중지됨)"})
                 ss.chat_active = None
                 st.rerun()
-    else:
-        nonce = ss.get("attach_nonce", 0)
-        attach_key = f"chat_attach_{nonce}"
-        # 모델 끝단어(뒤 2토큰) — 예: deepseek-v4.1-flash → v4.1-flash
-        _mshort = "-".join(s.llm_model.split("/")[-1].split("-")[-2:])
-        with st.container(border=True):
-            st.markdown("<span class='wapt-inputbar'></span>", unsafe_allow_html=True)
-            # 1줄: 텍스트 입력 + 전송(↑)  (Enter 로도 전송)
-            with st.form("composer_chat", clear_on_submit=True, border=False):
-                fc1, fc2 = st.columns([18, 1])
-                msg = fc1.text_input("메시지", label_visibility="collapsed",
-                                     placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
-                                                 "(예: SI 진단해줘 / SI 결과 알려줘)")
-                sent = fc2.form_submit_button("↑", use_container_width=True,
-                                              type="primary")
-            # 2줄: 아이콘 칩 — 바엔 아이콘만(이름·현재값은 help). 폼 밖이라 즉시 반영.
-            _ulabel, _uhelp = _usage_chip_label()
-            cp = st.columns([1, 1, 1, 1, 16], gap="small")
-            with cp[0].popover("＋", use_container_width=False,
-                               help="파일 첨부 · 이미지·PDF·문서·md·json 등"):
-                st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
-                                 label_visibility="collapsed",
-                                 help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            with cp[1].popover("◆", use_container_width=False,
-                               help=f"모델 · {s.llm_model.split('/')[-1]} ({_mshort})"):
-                with st.container(height=300):
-                    _render_model_panel(s)
-            with cp[2].popover(_ulabel, use_container_width=False, help=_uhelp):
-                with st.container(height=300):
-                    _render_usage(s)
-            with cp[3].popover(f"⚡{_INT_DOT.get(ss.intensity, '')}",
-                               use_container_width=False,
-                               help=f"진단 강도 · 현재: {ss.intensity}"):
-                lvls = ["낮음", "중간", "높음"]
-                v = st.segmented_control("강도", lvls, default=ss.intensity,
-                                         label_visibility="collapsed")
-                ss.intensity = v or ss.intensity
-            if sent:
-                _submit_chat(msg, ss.get(attach_key))
-                ss.attach_nonce = nonce + 1          # 첨부 입력 초기화
+        return
+
+    nonce = ss.get("attach_nonce", 0)
+    attach_key = f"chat_attach_{nonce}"
+    cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
+    _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
+    cur_code = next((it["code"] for it in ITEMS if it["code"] == ss.selected),
+                    ITEMS[0]["code"])
+    _cur_name = next((it["name"] for it in ITEMS if it["code"] == cur_code), "")
+    _sm = {"전체 자동 순회": "전체", "특정 구역 집중": "특정구역"}.get(ss.scope_mode, "전체")
+    _ulabel, _uhelp = _usage_chip_label()
+
+    with st.container(border=True):
+        st.markdown("<span class='wapt-bar'></span>", unsafe_allow_html=True)
+        # ── 컨트롤 한 줄(좌→우). 내용에 맞춘 컬럼 + 내용-hug pill, 끝 spacer 로 좌측 정렬. ──
+        cc = st.columns([6, 11, 9, 11, 11, 9, 12, 9, 7, 4, 11], gap="small")
+        with cc[0].popover("**첨부**", use_container_width=False,
+                           help="파일 첨부 · 이미지·PDF·문서·md·json 등"):
+            st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
+                             label_visibility="collapsed",
+                             help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
+        with cc[1].popover(f"대상 **{_tshort}**", use_container_width=False,
+                           help=f"진단 대상 · 현재: {_tshort} ({ss.host})"):
+            tnames = list(TARGETS)
+            tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
+            ss.host = (st.text_input("호스트 직접 입력", ss.host)
+                       if TARGETS[tsel] is None else TARGETS[tsel])
+        with cc[2].popover(f"항목 **{cur_code}**", use_container_width=False,
+                           help=f"진단 항목 · 현재: {cur_code} {_cur_name}"):
+            labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
+            idx = next((i for i, it in enumerate(ITEMS) if it["code"] == ss.selected), 0)
+            choice = st.selectbox("진단 항목", labels, index=idx,
+                                  label_visibility="collapsed")
+            ss.selected = ITEMS[labels.index(choice)]["code"]
+        with cc[3].popover(f"범위 **{_sm}**", use_container_width=False,
+                           help=f"순회 범위 · 현재: {ss.scope_mode}"):
+            modes = ["전체 자동 순회", "특정 구역 집중"]
+            ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode))
+            ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
+                                            placeholder="예: 로그인/검색 페이지 위주")
+                              if ss.scope_mode == "특정 구역 집중" else "")
+        with cc[4].popover(f"강도 **{ss.intensity}**", use_container_width=False,
+                           help=f"진단 강도 · 현재: {ss.intensity}"):
+            lvls = ["낮음", "중간", "높음"]
+            v = st.segmented_control("강도", lvls, default=ss.intensity,
+                                     label_visibility="collapsed")
+            ss.intensity = v or ss.intensity
+        with cc[5]:
+            # Burp: 토글 + "Burp" 라벨(같은 높이선). on/off 는 스위치 채움으로.
+            ss.use_burp = st.toggle(
+                "Burp", ss.use_burp,
+                help=f"Burp 프록시 경유(127.0.0.1:8080 선실행) · 현재: "
+                     f"{'켜짐' if ss.use_burp else '꺼짐'}")
+        with cc[6].popover(f"모델 **{_mshort}**", use_container_width=False,
+                           help=f"모델 · {s.llm_model.split('/')[-1]}"):
+            with st.container(height=300):
+                _render_model_panel(s)
+        with cc[7].popover(_ulabel, use_container_width=False, help=_uhelp):
+            with st.container(height=300):
+                _render_usage(s)
+        with cc[8].popover("**고급**", use_container_width=False,
+                           help="고급 설정 · 사이트 크롤"):
+            t1, t2 = st.tabs(["고급 설정", "사이트 크롤"])
+            with t1:
+                with st.container(height=320):
+                    _advanced_panel()
+            with t2:
+                render_crawl()
+        # 진단 시작/중지 — 아이콘만(강조색), active_scan 여부로 토글
+        if ss.active_scan:
+            if cc[9].button("⏸", use_container_width=False, type="primary",
+                            help="진단 중지(협조적 — 브라우저를 닫아 다음 가능 지점에서 "
+                                 "멈춥니다. 즉시 강제종료는 아님)"):
+                scan_store.request_stop(ss.active_scan)
+                ss.scan_queue = []
+                ss.current_action = "진단 중지 중…"
                 st.rerun()
+        else:
+            if cc[9].button("▶", use_container_width=False, type="primary",
+                            help="진단 시작(현재 설정 적용)"):
+                _start_scan_from_compose()
+                st.rerun()
+
+        # ── 입력 줄 — 메시지 + ↑(전송). Enter 로도 전송. ──
+        with st.form("composer_chat", clear_on_submit=True, border=False):
+            fc1, fc2 = st.columns([18, 1])
+            msg = fc1.text_input("메시지", label_visibility="collapsed",
+                                 placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
+                                             "(예: SI 진단해줘 / SI 결과 알려줘)")
+            sent = fc2.form_submit_button("↑", use_container_width=True,
+                                          type="primary")
+        if sent:
+            _submit_chat(msg, ss.get(attach_key))
+            ss.attach_nonce = nonce + 1          # 첨부 입력 초기화
+            st.rerun()
 
 
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
