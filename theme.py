@@ -81,44 +81,78 @@ def css() -> str:
   /* 테두리 컨테이너를 베이지 패널로 */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
     background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
-  /* 채팅 입력 — 아이콘 + 입력줄 + 전송을 '하나의 둥근 바'로 보이게.
-     (입력 바는 제어 박스와 '분리된 별도 컨테이너'라 :has 가 이것만 잡는다) */
-  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar){{
-    border-radius:26px !important; background:{CARD} !important;
-    padding:2px 10px !important; box-shadow:0 1px 4px rgba(61,43,31,.08); }}
-  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+  /* ── 작성 바(.wapt-bar) = 칩 한 줄 + 입력줄을 '하나의 둥근 바'로 ──
+     Streamlit 1.59.1 엔 stVerticalBlockBorderWrapper 가 없고, 테두리는
+     [data-testid=stVerticalBlock] 가 그린다(border 1px). 자식 결합자
+     ':has(> stElementContainer .wapt-bar)' 로 '마커를 직접 품은 그 컨테이너'만 집고
+     바깥 메인 블록(직접 자식이 stLayoutWrapper)은 제외한다. */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar){{
+    border-radius:22px !important; background:{CARD} !important;
+    padding:8px 14px !important; box-shadow:0 1px 4px rgba(61,43,31,.08); }}
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
     div[data-testid="stTextInput"] input{{
-    border:none !important; background:transparent !important; box-shadow:none !important; }}
-  /* ── popover 아이콘 트리거(설정 줄·작성 바 칩) — '전역' 지정 ──────────────────
-     앱 내 popover 는 이 컨트롤 칩들뿐이라 :has 스코핑 없이 전역으로 잡는다
-     (이전 :has(.wapt-*) 스코핑이 매칭 실패해 흰 박스·캐럿이 남았음).
-     Streamlit 1.59.1 DOM: 트리거=[data-testid=stPopoverButton],
-     캐럿=[data-testid=stIconMaterial](":material/keyboard_arrow_down:"),
-     라벨=[data-testid=stMarkdownContainer] p. */
+    border:none !important; background:transparent !important; box-shadow:none !important;
+    font-size:14px !important; }}
+  /* ── popover 트리거 = '아이콘+라벨 pill'(전역; 앱 내 popover 는 컨트롤 칩뿐) ──
+     통일된 높이(32px)·radius, 큰 ▾ 캐럿 제거, 라벨 절대 잘림 금지(nowrap).
+     Streamlit 1.59.1 DOM: 트리거=stPopoverButton, 캐럿=stIconMaterial,
+     라벨=stMarkdownContainer p. */
   [data-testid="stPopoverButton"]{{
-    background:transparent !important; border:none !important; box-shadow:none !important;
-    min-width:40px !important; min-height:38px !important; padding:2px 8px !important;
-    border-radius:10px !important;
-    display:flex !important; align-items:center !important; justify-content:center !important; }}
-  [data-testid="stPopoverButton"]:hover{{ background:{BEIGE} !important; }}
-  /* ▾ 캐럿(material 아이콘 span) 제거 */
-  [data-testid="stPopoverButton"] [data-testid="stIconMaterial"]{{ display:none !important; }}
-  /* 아이콘 글리프 확대·또렷(INK) */
+    background:{BEIGE} !important; border:1px solid {BORDER} !important; box-shadow:none !important;
+    height:30px !important; min-height:30px !important; padding:0 11px !important;
+    border-radius:15px !important; white-space:nowrap !important;
+    width:auto !important; max-width:none !important;
+    display:inline-flex !important; align-items:center !important; justify-content:center !important; }}
+  [data-testid="stPopoverButton"]:hover{{
+    background:{WAIT} !important; border-color:{CARAMEL} !important; }}
+  /* ▾ 캐럿 — 숨기지 말고 '아주 작고 흐리게' 1개만: "누르면 옵션이 열린다" 신호 */
+  [data-testid="stPopoverButton"] [data-testid="stIconMaterial"]{{
+    display:inline-flex !important; font-size:13px !important; color:{MUTE} !important;
+    opacity:.5 !important; margin-left:3px !important; }}
+  /* 라벨 2톤 — 필드명은 흐리게(MUTE), 값(**볼드**)은 진하게(INK): '항목: 값' 컨트롤처럼.
+     작은 포인트·한 줄·ellipsis 잘림 금지. */
+  [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"]{{
+    overflow:visible !important; max-width:none !important; }}
   [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] p{{
-    font-size:20px !important; line-height:1 !important; margin:0 !important;
-    color:{INK} !important; font-weight:600 !important; }}
-  /* 칩 줄 위아래 여백 축소(바 안쪽 테두리처럼 붙게) */
-  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
-    [data-testid="stHorizontalBlock"]{{ gap:4px !important; }}
+    font-size:11px !important; line-height:1 !important; margin:0 !important;
+    color:{MUTE} !important; font-weight:600 !important; white-space:nowrap !important;
+    overflow:visible !important; text-overflow:clip !important; }}
+  [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] p strong{{
+    color:{INK} !important; font-weight:800 !important; }}
+  /* 칩 줄 간격 축소 */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
+    [data-testid="stHorizontalBlock"]{{ gap:6px !important; align-items:center !important; }}
+  /* ── 칩 컬럼을 '내용 폭'(flex:0 0 auto)으로 ──────────────────────────────
+     Streamlit 기본 컬럼은 flex 1 1 <%> 라 폭이 고정돼 라벨이 길면 ellipsis 로
+     잘린다(폰트 폭은 OS 마다 달라 헤드리스에선 안 잘려도 실브라우저에선 잘림).
+     컬럼을 내용 폭으로 만들면 컬럼=칩폭 → 어떤 폰트에서도 잘리지 않는다. */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
+    [data-testid="stColumn"]{{ flex:0 0 auto !important; width:auto !important;
+    min-width:0 !important; }}
+  /* 단, 입력칸(폼 첫 컬럼)은 넓게 늘어나게 유지 */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
+    [data-testid="stForm"] [data-testid="stColumn"]:first-child{{
+    flex:1 1 auto !important; width:auto !important; }}
   /* 전송 ↑ — 원형 강조 */
-  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
     .stFormSubmitButton button{{ border-radius:50% !important; width:40px; min-width:40px;
     height:40px; padding:0 !important; }}
+  /* 진단 시작/중지(▶/⏸) — 칩 줄의 강조 아이콘 버튼, pill 높이에 맞춤 */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
+    .stButton button[kind="primary"]{{ height:32px !important; min-height:32px !important;
+    border-radius:16px !important; padding:0 14px !important; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
-  /* Burp 토글(🛡) — 라벨 이모지 확대(토글은 캐럿 없음). 토글은 설정 줄에만 있어 전역 OK. */
+  /* Burp 토글 — 라벨 'Burp' pill 높이선 세로 가운데 + 'Bur/p' 세로 줄바꿈 금지(nowrap) */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
+    [data-testid="stToggle"]{{ min-height:30px; display:flex; align-items:center; }}
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
+    [data-testid="stToggle"] label{{ white-space:nowrap !important; flex-wrap:nowrap !important; }}
+  [data-testid="stToggle"] label [data-testid="stMarkdownContainer"]{{
+    overflow:visible !important; max-width:none !important; }}
   [data-testid="stToggle"] label [data-testid="stMarkdownContainer"] p{{
-    font-size:17px !important; margin:0 !important; }}
+    font-size:11px !important; margin:0 !important; color:{INK} !important;
+    font-weight:700 !important; white-space:nowrap !important; }}
   /* 라이브 영상 iframe — st.iframe 에 넘긴 16:9 고정 치수(818x460)를 '그대로' 쓴다.
      aspect-ratio 로 높이를 재계산하지 않으므로 st.iframe height 와 어긋나지 않음
      → 박스 밖으로 넘치거나 아래 토글/Burp 줄과 겹치지 않는다. 좁으면 max-width 로만 축소. */
