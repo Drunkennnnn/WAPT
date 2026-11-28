@@ -77,83 +77,103 @@ def _short_url(u: str) -> str:
         return u[:60]
 
 
-def _describe_code(code: str) -> str:
-    """에이전트가 실행한 한 줄 코드를, 무엇을 하는지 한국어 설명으로 바꾼다.
+def _describe_code(code: str) -> str | None:
+    """에이전트의 한 스텝 코드를 '사람이 읽는 한 줄(~하는 중)'로 바꾼다.
 
-    print(...)/변수대입으로 감싸여 있어도 안쪽의 '의미 있는 호출'을 찾아 설명한다.
-    못 알아보면 코드 앞부분을 짧게 돌려준다(그래도 원문보다는 짧게).
+    - 코드 원문은 절대 그대로 내보내지 않는다.
+    - import 만 있는 줄·단순 디버그 출력처럼 '의미 없는 준비 코드'는 None 을 돌려
+      로그에서 걸러낸다(호출부가 None 이면 스텝을 추가하지 않음).
     """
-    low = code.lower()
+    stripped = code.strip()
+    low = stripped.lower()
 
-    # 0) 공격 페이로드가 섞여 있으면 최우선으로 '공격 시도'
+    # 0) 의미 없는 준비/디버그 줄 → 숨김(None)
+    if re.match(r"^(import|from)\s", low):            # import json, time ...
+        return None
+    if re.fullmatch(r"print\([^\n]*\)", stripped) and not any(
+            k in low for k in ("payload", "select", "union", "script", "http",
+                               "post", "cookie", "uid=", "error")):
+        return None                                   # 단순 디버그 출력
+
+    # 1) 공격 — 페이로드가 섞였거나, 공격성 HTTP 요청
     if any(mk in low for mk in _ATTACK_MARKS):
-        return "🔺 페이로드 입력·전송 (공격 시도)"
+        return "🔺 공격 페이로드 넣는 중"
+    if any(k in low for k in ("post_raw(", "send_http", "requests.post",
+                              "requests.request", ".post(")):
+        m = re.search(r"['\"](/[^'\"]*)['\"]", code)
+        return "🔺 공격 요청 보내는 중" + (f" → {m.group(1)}" if m else "")
 
-    # 1) 브라우저 조작(눈에 보이는 행동)
+    # 2) 브라우저로 직접 하는 행동(눈에 보이는 것)
     m = re.search(r"goto_url\(\s*['\"]([^'\"]+)['\"]", code)
     if m:
-        return f"페이지 이동 → {_short_url(m.group(1))}"
+        return f"페이지 여는 중 → {_short_url(m.group(1))}"
     if "new_tab(" in low:
-        return "새 탭 열기"
+        return "새 탭 여는 중"
     m = re.search(r"(?:click_sel|click)\(\s*['\"]([^'\"]+)['\"]", code)
     if m:
-        return f"클릭 → {m.group(1)}"
-    m = re.search(r"type_text\(\s*['\"]([^'\"]*)['\"]\s*,\s*['\"]([^'\"]*)['\"]", code)
+        return f"버튼·링크 누르는 중 → {m.group(1)}"
+    m = re.search(r"type_text\(\s*['\"][^'\"]*['\"]\s*,\s*['\"]([^'\"]*)['\"]", code)
     if m:
-        val = m.group(2)
-        return f"입력 → '{val[:40]}'" if val else f"입력칸 작성 → {m.group(1)}"
+        v = m.group(1)
+        return f"입력칸에 값 넣는 중: '{v[:30]}'" if v else "입력칸에 값 넣는 중"
     if "type_text(" in low:
-        return "입력칸에 값 타이핑"
+        return "입력칸에 값 넣는 중"
     if re.search(r"\.submit\(|requestsubmit|form\.submit", low):
-        return "폼(양식) 전송"
+        return "입력 양식 제출하는 중"
 
-    # 2) CDP / 네트워크·쿠키·저장소 조회
+    # 3) 요청 보내 응답 확인(비공격성 GET 등)
+    if any(k in low for k in ("get_raw(", "requests.get")) or (
+            ".get(" in low and "page_info" not in low):
+        m = re.search(r"['\"](/[^'\"]*)['\"]", code)
+        return "요청 보내 응답 보는 중" + (f" → {m.group(1)}" if m else "")
+
+    # 4) 정보 조회·수집
     if "getallcookies" in low or "cookie" in low:
-        return "쿠키 수집·확인"
+        return "쿠키 확인하는 중"
     if "cdp('network" in low or 'cdp("network' in low:
-        return "네트워크 정보 조회"
-    if "cdp('storage" in low or "localstorage" in low or "sessionstorage" in low:
-        return "브라우저 저장소 확인"
-    if "cdp('page" in low or 'cdp("page' in low:
-        return "페이지 제어(CDP)"
+        return "네트워크 정보 보는 중"
+    if "localstorage" in low or "sessionstorage" in low or "cdp('storage" in low:
+        return "브라우저 저장소 보는 중"
     if "cdp(" in low:
-        return "브라우저 제어(CDP)"
-
-    # 3) 페이지에서 정보 긁기(jse 안쪽 패턴으로 구분)
-    if "queryselectorall('form'" in low or 'queryselectorall("form"' in low \
-            or "'form')" in low:
-        return "폼(입력 양식) 목록 수집"
+        return "브라우저 제어하는 중"
+    if "queryselectorall('form'" in low or "'form')" in low \
+            or 'queryselectorall("form"' in low:
+        return "입력 양식(폼) 찾는 중"
     if "queryselectorall('a'" in low or 'queryselectorall("a"' in low:
-        return "페이지 내 링크 수집"
+        return "페이지 링크 모으는 중"
     if "queryselectorall('input'" in low or 'queryselectorall("input"' in low:
-        return "입력칸(input) 수집"
+        return "입력칸 찾는 중"
     if "innertext" in low or "body.innertext" in low or "textcontent" in low:
-        return "페이지 본문 읽기"
+        return "페이지 내용 읽는 중"
     if "page_info()" in low and "url" in low:
-        return "현재 페이지 주소 확인"
+        return "현재 주소 확인하는 중"
     if "page_info()" in low:
-        return "페이지 상태 확인"
-    if "jse(" in low:
-        return "페이지에서 정보 추출"
+        return "페이지 상태 보는 중"
+    if "js(" in low or "jse(" in low:
+        return "페이지에서 정보 뽑는 중"
 
-    # 4) 잡일(준비·확인용 출력) — 숨기진 않고 조용히 표시
-    if re.match(r"^(import|from)\s", low):
-        return "준비(도구 로드)"
-    if re.search(r"^\w+\s*=\s*\[", code):          # pages = [...] 같은 목록 정리
-        return "점검 대상 목록 정리"
-    if low.startswith("print("):
-        return "중간 결과 확인"
+    # 5) 반복·목록 정리
+    if re.match(r"^for\s+\w+\s+in\b", low):
+        return "여러 지점 하나씩 점검하는 중"
+    if re.match(r"^\w+\s*=\s*\[", stripped):
+        return "점검 대상 목록 정리하는 중"
 
-    # 5) 못 알아본 코드 — 짧게만
-    return "분석 중 … " + code[:48]
+    # 6) 그 외 — 코드 노출 없이 일반 문구
+    return "점검 진행하는 중"
 
 
-def _humanize_step(msg: str) -> str:
-    """'step N: <코드>' 로그를 '스텝 N · <한국어 설명>' 으로 바꾼다."""
+def _humanize_step(msg: str) -> str | None:
+    """'step N: <코드>' 로그를 '스텝 N · <~하는 중>' 으로 바꾼다.
+
+    의미 없는 준비 코드(import 등)면 None 을 돌려 로그에서 걸러낸다.
+    """
     m = re.match(r"step\s+(\d+)\s*:\s*(.*)", msg, re.I | re.S)
     if not m:
-        return msg[:120]
-    return f"스텝 {m.group(1)} · {_describe_code(m.group(2).strip())}"
+        return None
+    desc = _describe_code(m.group(2).strip())
+    if not desc:
+        return None
+    return f"스텝 {m.group(1)} · {desc}"
 
 
 class _StoreLogHandler(logging.Handler):
@@ -167,6 +187,7 @@ class _StoreLogHandler(logging.Handler):
     def __init__(self, scan_id: str):
         super().__init__(logging.INFO)
         self.scan_id = scan_id
+        self._last = None      # 직전에 넣은 설명(연속 중복 접기용)
 
     def emit(self, record):
         try:
@@ -179,7 +200,15 @@ class _StoreLogHandler(logging.Handler):
                 return
             low = msg.lower()
             if low.startswith("step "):
-                scan_store.add_step(self.scan_id, "act", _humanize_step(msg))
+                text = _humanize_step(msg)
+                if not text:
+                    return                      # 의미 없는 준비 줄은 로그에 안 넣음
+                # 스텝 번호를 뺀 '설명'이 직전과 같으면 접는다(같은 행동 반복 시 깔끔)
+                body = text.split("·", 1)[-1].strip()
+                if body == self._last:
+                    return
+                self._last = body
+                scan_store.add_step(self.scan_id, "act", text)
             elif "completed in" in low and "step" in low:
                 scan_store.add_step(self.scan_id, "obs", msg[:200])
         except Exception:
@@ -667,11 +696,16 @@ def _scope_lock(code: str, name: str, item: dict | None) -> str:
     if cat:
         parts.append(f"· 주통기는 취약 '유형별로' 항목이 분리돼 있다(전체: {cat}).")
     parts.append(
-        "· 점검 중 이 범위 '밖'의 다른 유형(예: SQL 인젝션→SI, XSS→XS, CSRF→CF 항목 소관) "
-        "취약점을 발견하더라도, 그것을 '이 항목의 취약/발견'으로 보고하지 마라. "
-        "판정·발견목록·페이로드·유형은 반드시 이 항목의 공식 범위 안에서만 채운다. "
-        "범위 밖에서 본 것은 근거에 '→ 다른 항목(해당 코드) 소관' 한 줄로만 참고 표기하고, "
-        "이 항목 판정에는 반영하지 마라.")
+        "· 【공격·탐색도 범위 안에서만】 이 항목의 '유형에 해당하는 공격'만 수행하라. "
+        "다른 유형을 찾으려고 엔드포인트를 추가로 크롤·수집하거나(예: 파일 업로드 경로, "
+        "관리자 경로, 디렉터리 목록), 범위 밖 페이로드를 여러 경로에 스프레이하지 마라 "
+        "— 스텝·비용 낭비이고 범위를 벗어난다. 이미 수집된 입력 지점(폼·파라미터)에 "
+        "'이 항목의 공격'만 적용한다.")
+    parts.append(
+        "· 점검 중 이 범위 '밖'의 다른 유형(예: SQL 인젝션→SI, XSS→XS, 파일 업로드→FU, "
+        "CSRF→CF 항목 소관) 취약점을 우연히 보더라도, '이 항목의 취약/발견'으로 보고하지 마라. "
+        "판정·발견목록·페이로드·유형은 반드시 이 항목의 공식 범위 안에서만 채우고, "
+        "범위 밖에서 본 것은 근거에 '→ 다른 항목(해당 코드) 소관' 한 줄로만 참고 표기한다.")
     return "\n".join(parts)
 
 
