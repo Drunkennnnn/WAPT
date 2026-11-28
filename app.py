@@ -36,14 +36,12 @@ st.markdown(theme.css(), unsafe_allow_html=True)
 # 추가로 '접힌 사이드바 펼침' 버튼은 버전별 testid 를 모두 강제 노출한다.
 st.markdown(
     "<style>"
-    "[data-testid='stToolbar']{display:none;}"
+    "[data-testid='stAppDeployButton']{display:none;}"
+    "#MainMenu,[data-testid='stMainMenu']{display:none;}"
     "footer{display:none;}"
-    "[data-testid='stSidebarCollapsedControl'],"
-    "[data-testid='stExpandSidebarButton'],"
-    "[data-testid='collapsedControl']{"
-    "display:flex !important;visibility:visible !important;opacity:1 !important;"
-    "z-index:1000000 !important;pointer-events:auto !important;}"
-    ".block-container{padding-top:1.2rem !important;}"
+    "[data-testid='stExpandSidebarButton']{"
+    "display:inline-flex !important;visibility:visible !important;opacity:1 !important;}"
+    ".block-container{padding-top:1rem !important;}"
     "</style>", unsafe_allow_html=True)
 
 ITEMS = load_items()
@@ -564,6 +562,23 @@ def _start_scan_from_compose():
     ).start()
 
 
+@st.dialog("고급 설정", width="large")
+def _advanced_dialog():
+    """자주 안 바꾸는 설정은 모달로 — 제어 박스가 길게 늘어지지 않게."""
+    ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
+                      index=0 if ss.env == "조치 전" else 1, horizontal=True)
+    with st.expander("로그인 계정 " + ("설정됨" if ss.login_id else "(선택)")):
+        ss.login_id = st.text_input("아이디", ss.login_id)
+        ss.login_pw = st.text_input("비밀번호", ss.login_pw, type="password")
+        ss.login_url = st.text_input("로그인 URL (비우면 자동 탐색)", ss.login_url,
+                                     placeholder="예: /loginForm.do")
+        st.caption("계정은 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
+    ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500, ss.max_rounds, step=5)
+    ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
+    st.divider()
+    render_settings()          # 모델·API 키·사용량
+
+
 def render_composer():
     """제어 + 채팅 입력을 '한 박스'로 통합한 작성 영역.
 
@@ -612,49 +627,32 @@ def render_composer():
         else:
             ss.scope_focus = ""
 
-        # 3행: 사이트 크롤 / 고급 설정
-        cc1, cc2 = st.columns([1, 1])
+        # 3행: 크롤 / 고급 설정(모달) / 진단 시작 / 중지 — 한 줄로 정리
+        cc1, cc2, cc3, cc4 = st.columns([1.3, 1, 1.3, 0.8])
         with cc1:
             render_crawl()
-        with cc2:
-            with st.expander("고급 설정"):
-                ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
-                                  index=0 if ss.env == "조치 전" else 1, horizontal=True)
-                with st.expander("로그인 계정 "
-                                 + ("설정됨" if ss.login_id else "(선택)")):
-                    ss.login_id = st.text_input("아이디", ss.login_id)
-                    ss.login_pw = st.text_input("비밀번호", ss.login_pw, type="password")
-                    ss.login_url = st.text_input("로그인 URL (비우면 자동 탐색)",
-                                                 ss.login_url, placeholder="예: /loginForm.do")
-                    st.caption("계정은 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
-                ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500,
-                                          ss.max_rounds, step=5)
-                ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
-                ss.chrome_mode = "launch"   # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
-                st.divider()
-                render_settings()           # 모델·API 키·사용량
-
-        # 4행: 진단 시작 / 중지
-        b1, b2 = st.columns([4, 1])
-        if b1.button("진단 시작", use_container_width=True, type="primary",
-                     disabled=bool(ss.active_scan)):
+        if cc2.button("고급 설정", use_container_width=True):
+            _advanced_dialog()          # 길게 늘어지지 않게 모달로 분리
+        ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
+        if cc3.button("진단 시작", use_container_width=True, type="primary",
+                      disabled=bool(ss.active_scan)):
             _start_scan_from_compose()
             st.rerun()
-        if b2.button("중지", use_container_width=True, disabled=not ss.active_scan,
-                     help="진행 중인 진단을 중지합니다"):
+        if cc4.button("중지", use_container_width=True, disabled=not ss.active_scan,
+                      help="진행 중인 진단을 중지합니다"):
             scan_store.request_stop(ss.active_scan)
             ss.scan_queue = []
             ss.current_action = "진단 중지 중…"
             st.rerun()
 
-        # ── 채팅 입력(폼) — 같은 박스 안, Enter 로 전송 ──
+        # ── 채팅 입력(폼) — 같은 박스 안, Enter 로 전송. 첨부는 접이식으로 깔끔하게 ──
         st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
-                    f" margin:10px 0 8px;'>", unsafe_allow_html=True)
+                    f" margin:8px 0;'>", unsafe_allow_html=True)
         with st.form("composer_chat", clear_on_submit=True, border=False):
-            up = st.file_uploader("첨부", type=_UPLOAD_TYPES,
-                                  accept_multiple_files=True,
-                                  label_visibility="collapsed",
-                                  help="이미지·PDF·문서·md·json 등 첨부 가능")
+            with st.expander("파일 첨부 (선택)"):
+                up = st.file_uploader("첨부", accept_multiple_files=True,
+                                      label_visibility="collapsed",
+                                      help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
             fc1, fc2 = st.columns([6, 1])
             msg = fc1.text_input("메시지", label_visibility="collapsed",
                                  placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
