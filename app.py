@@ -711,6 +711,18 @@ def render_composer():
             choice = st.selectbox("진단 항목", labels, index=idx,
                                   label_visibility="collapsed")
             ss.selected = ITEMS[labels.index(choice)]["code"]
+            # ── 전체 항목 일괄 진단(순차 큐) ──
+            st.divider()
+            st.caption(f"전체 {len(ITEMS)}개 항목을 하나씩 순차 진단합니다 · "
+                       f"항목당 max rounds {ss.max_rounds} (고급에서 조정) · "
+                       "총 소요가 길어 자리를 비우지 않을 때 권장")
+            if st.button(f"전체 {len(ITEMS)}개 항목 진단 시작", use_container_width=True,
+                         type="primary", disabled=bool(ss.active_scan),
+                         key="scan_all_items"):
+                _codes = [it["code"] for it in ITEMS]
+                ss.scan_queue = _codes[1:]           # 나머지는 큐 → 완료 시 자동 연쇄
+                _begin_item_scan(_codes[0], goto_live=True)
+                st.rerun()
         with cc[3].popover(f"범위 **{_sm}**", use_container_width=False,
                            help=f"순회 범위 · 현재: {ss.scope_mode}"):
             modes = ["전체 자동 순회", "특정 구역 집중"]
