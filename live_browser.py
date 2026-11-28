@@ -37,6 +37,9 @@ _EXTRA_FLAGS = [
     "--disable-gpu-shader-disk-cache",
     "--disable-application-cache",
     "--disable-back-forward-cache",
+    # '지원되지 않는 명령줄 플래그(--ignore-certificate-errors)' 경고 바를 숨긴다.
+    # (Burp HTTPS 가로채기용 플래그라 무해 — 버리는 스캔 프로필 전용)
+    "--test-type",
 ]
 
 # 모달 대화상자(alert/confirm/prompt)를 문서 시작 시점에 무력화한다.

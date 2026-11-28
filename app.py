@@ -106,7 +106,7 @@ def sync_active_scan():
         return
     ss.live_shot = None
     ss.live_cdp_ws = None
-    # 완료 또는 오류 → 반영하고 종료
+    # 완료 / 중지 / 오류 → 반영하고 종료
     if snap["status"] == "done" and snap["outcome"]:
         o = snap["outcome"]
         ss.steps = o["steps"]
@@ -114,6 +114,12 @@ def sync_active_scan():
         ss.current_action = o["action"]
         ss.results[snap["code"]] = o["result"]
         ss.last_error = None
+    elif snap.get("stopped") or snap["status"] == "stopped":
+        if snap["steps"]:
+            ss.steps = snap["steps"]
+        ss.current_action = f"[{snap['code']}] 진단 중지됨 (사용자)"
+        ss.last_error = None
+        ss.scan_queue = []          # 중지했으니 대기열도 비움
     else:
         if snap["steps"]:
             ss.steps = snap["steps"]
@@ -630,8 +636,12 @@ def render_control():
                 daemon=True,
             ).start()
             st.rerun()
-        b2.button("■", use_container_width=True, disabled=not ss.active_scan,
-                  help="진행 중 점검은 크롬 창을 닫거나 터미널에서 멈춰라")
+        if b2.button("■", use_container_width=True, disabled=not ss.active_scan,
+                     help="진행 중인 진단을 중지합니다"):
+            scan_store.request_stop(ss.active_scan)
+            ss.scan_queue = []
+            ss.current_action = "진단 중지 중…"
+            st.rerun()
 
 
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
@@ -691,7 +701,16 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 
 def render_live():
     with st.container(border=True):
-        st.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
+        hc1, hc2 = st.columns([3, 1])
+        hc1.markdown(theme.panel_label("라이브 뷰"), unsafe_allow_html=True)
+        # 진단 중지 — 스캔이 도는 동안에만 보인다(모달 밖이라 항상 접근 가능)
+        if ss.active_scan:
+            if hc2.button("■ 진단 중지", use_container_width=True,
+                          key="stop_live", help="진행 중인 진단을 중지합니다"):
+                scan_store.request_stop(ss.active_scan)
+                ss.scan_queue = []
+                ss.current_action = "진단 중지 중…"
+                st.rerun()
         if ss.active_scan and ss.live_cdp_ws:
             # 실시간 영상 — HTML 을 data URL 로 st.iframe 에 embed
             html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
