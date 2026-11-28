@@ -490,9 +490,12 @@ def current_settings() -> dict:
 def handle_chat(text: str, history: list, images: list | None = None,
                 stop_check=None) -> str:
     if chat_agent.is_available():
-        return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS,
-                               settings=current_settings(), images=images,
-                               stop_check=stop_check)
+        try:
+            return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS,
+                                   settings=current_settings(), images=images,
+                                   stop_check=stop_check)
+        except Exception as e:                  # 어떤 경우에도 답이 뜨게(조용한 실패 금지)
+            return f"처리 중 오류: `{type(e).__name__}` — {e}"
     # 키가 없으면 예전 규칙 기반 명령으로 대체
     return handle_command(text) + (
         "\n\n_LLM 대화를 쓰려면 `.env` 에 `OPENROUTER_API_KEY` 를 넣고 재시작해._")
@@ -1154,14 +1157,17 @@ def _run_chat_job(job_id: str, text: str, history: list, images) -> None:
     def _stop() -> bool:
         j = _chat_jobs.get(job_id)
         return bool(j and j.get("stop"))
+    reply = "(응답 없음)"
     try:
         reply = handle_chat(text, history, images=images, stop_check=_stop)
     except Exception as e:
         reply = f"오류: {type(e).__name__} — {e}"
-    j = _chat_jobs.get(job_id)
-    if j is not None:
-        j["reply"] = reply
-        j["status"] = "done"
+    finally:
+        # 성공이든 예외든 '반드시' 완료 표시 → 답 말풍선이 뜨게(조용한 실패 금지)
+        j = _chat_jobs.get(job_id)
+        if j is not None:
+            j["reply"] = reply or "(빈 응답)"
+            j["status"] = "done"
 
 
 def _submit_chat(text: str, files) -> None:

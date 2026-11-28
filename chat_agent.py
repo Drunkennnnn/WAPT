@@ -231,8 +231,17 @@ def chat(user_text: str,
                     "content": json.dumps(result, ensure_ascii=False),
                 })
         return "작업이 길어져서 여기서 멈췄어. 다시 말해줘."
-    except OpenAIError as e:
-        return f"LLM 호출 실패: `{type(e).__name__}` — {e}"
+    except Exception as e:                      # OpenAIError·네트워크·파싱 등 전부 포괄
+        msg = str(e)
+        hint = ""
+        low = msg.lower()
+        if any(k in low for k in ("400", "404", "not a valid model",
+                                  "no endpoints", "model_not_found", "invalid model")):
+            hint = (f"\n\n(모델 `{s.llm_model}` 이 OpenRouter 에 없을 수 있어요. "
+                    "입력 바의 '◆ 모델' 칩에서 올바른 슬러그를 고르세요.)")
+        elif "401" in low or "api key" in low or "unauthorized" in low:
+            hint = "\n\n(OpenRouter API 키를 확인하세요 — '◆ 모델' 칩 → 키 변경.)"
+        return f"LLM 호출 실패: `{type(e).__name__}` — {msg}{hint}"
 
 
 def _run_tool(name: str, raw_args: str, handlers: dict) -> dict:
