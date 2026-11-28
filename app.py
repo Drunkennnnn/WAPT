@@ -1003,6 +1003,28 @@ def _readable_evidence(text: str) -> str:
     return s.strip()
 
 
+# 근거 프로즈에서 '코드박스/서식'을 유발하는 마크다운 특수문자(백틱·별표·언더스코어·달러·
+# 중괄호·대괄호·꺾쇠·해시·파이프·물결). 이스케이프해 문장 중간 깨진 코드박스를 없앤다.
+_MD_ESC = re.compile(r'([\\`*_{}\[\]<>#|~$])')
+
+
+def _plain_evidence(text: str) -> str:
+    """근거(종합)를 '플레인 텍스트'로 렌더하기 위한 정제(화면용).
+
+    - [섹션] 머리표·원문자 번호(①②…)에서만 문단을 나눠 가독성 확보.
+    - 그 외 마크다운 특수문자는 전부 이스케이프 → 백틱/별표/${} 등이 코드/수식으로
+      해석돼 문장 중간에 깨진 박스가 생기지 않게 한다(랜덤 코드박스 금지).
+    - 추출된 실제 값(계정·버전 등)은 그대로 보존(잘리지 않음).
+    """
+    s = (text or "").strip()
+    s = re.sub(r"\s*(\[[^\]\n]{1,40}\])\s*", r"\n\n\1 ", s)
+    for ch in _CIRCLED:
+        s = s.replace(ch, f"\n\n{ch} ")
+    s = _MD_ESC.sub(r"\\\1", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
 def render_results_page():
     """결과 전용 페이지 — 요약 + 항목별 상세."""
     done = len(ss.results)
@@ -1102,7 +1124,7 @@ def render_results_page():
                         st.markdown("**사용한 페이로드**")
                         st.code(payload, language="text")
                 st.markdown("**근거(종합)**")
-                st.markdown(_readable_evidence(r["evidence"]))
+                st.markdown(_plain_evidence(r["evidence"]))
                 st.markdown(f"**조치** {_md_safe(r['remediation'])}")
 
                 # 원문 증적: 결정적 체크가 캡처한 '실제 요청/응답'(모델 자기보고 검증용)
