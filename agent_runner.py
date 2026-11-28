@@ -639,6 +639,41 @@ def _tactics_rule(code: str) -> str | None:
     return _ITEM_TACTICS.get((code or "").upper())
 
 
+def _catalog_line() -> str:
+    """주통기 전체 항목 'CODE=명칭' 한 줄 목록(유형별 항목 분리 근거)."""
+    try:
+        from jutonggi import load_items
+        return ", ".join(f"{it['code']}={it['name']}" for it in load_items())
+    except Exception:
+        return ""
+
+
+def _scope_lock(code: str, name: str, item: dict | None) -> str:
+    """항목의 '공식 점검 범위'(주통기 JSON)를 근거로 스코프를 고정하는 지시.
+
+    하드코딩이 아니라 JSON 의 overview.check_content + 전체 항목 카탈로그에서 끌어온다.
+    이 범위 밖의 다른 유형(예: CI 점검 중 SQL 인젝션)을 '이 항목'으로 보고하지 않게 막는다.
+    """
+    code = (code or "").upper()
+    cc = ""
+    if item:
+        cc = ((item.get("overview") or {}).get("check_content") or "").strip()
+    parts = [f"【점검 범위 고정(주통기 기준)】 이 진단은 '[{code}] {name}' 항목 '하나'만 "
+             "판단·보고한다."]
+    if cc:
+        parts.append(f"· 이 항목의 공식 점검 범위: {cc}")
+    cat = _catalog_line()
+    if cat:
+        parts.append(f"· 주통기는 취약 '유형별로' 항목이 분리돼 있다(전체: {cat}).")
+    parts.append(
+        "· 점검 중 이 범위 '밖'의 다른 유형(예: SQL 인젝션→SI, XSS→XS, CSRF→CF 항목 소관) "
+        "취약점을 발견하더라도, 그것을 '이 항목의 취약/발견'으로 보고하지 마라. "
+        "판정·발견목록·페이로드·유형은 반드시 이 항목의 공식 범위 안에서만 채운다. "
+        "범위 밖에서 본 것은 근거에 '→ 다른 항목(해당 코드) 소관' 한 줄로만 참고 표기하고, "
+        "이 항목 판정에는 반영하지 마라.")
+    return "\n".join(parts)
+
+
 def _crawl_rule(options: dict) -> str | None:
     """크롤러가 수집한 URL 이 있으면 '이 페이지들을 우선 점검'하라는 지시를 만든다."""
     urls = options.get("crawled_urls") or []
@@ -729,6 +764,8 @@ def _build_task(target: str, code: str, options: dict) -> str:
         rules.append(crawl)
     if item:
         rules.append(_item_briefing(item))
+    # 점검 범위 고정(주통기 공식 범위 기준) — 다른 유형 취약점을 이 항목으로 보고하지 않게
+    rules.append(_scope_lock(code, name, item))
     # 항목별 '공격 심화' 지시 — 이 항목에서 어디까지 시도할지 구체화(취약점 진단 수준)
     tactics = _tactics_rule(code)
     if tactics:
