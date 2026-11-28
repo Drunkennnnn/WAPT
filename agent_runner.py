@@ -224,6 +224,7 @@ def run_scan_live(scan_id: str, target: str, item_code: str,
                 port = live_browser.free_port()
                 proxy = options.get("burp_proxy") if options.get("use_burp") else None
                 chrome_proc = live_browser.launch_chrome(port, proxy=proxy)
+                scan_store.set_proc(scan_id, chrome_proc)   # 중지 버튼이 종료할 수 있게 등록
                 ws = live_browser.wait_ws(port)
                 if ws:
                     options["_cdp_url"] = f"http://127.0.0.1:{port}"

@@ -19,7 +19,7 @@ _runs: dict[str, dict] = {}   # scan_id -> run 상태
 def new_run(scan_id: str, code: str, target: str) -> None:
     with _lock:
         _runs[scan_id] = {
-            "status": "running",   # running | done | error
+            "status": "running",   # running | done | error | stopped
             "steps": [],           # [(tag, text), ...]
             "outcome": None,       # 완료 시 agent_runner 결과 dict
             "error": None,
@@ -27,6 +27,8 @@ def new_run(scan_id: str, code: str, target: str) -> None:
             "target": target,
             "shot": None,          # 최신 크롬 스크린샷 (data URL)
             "cdp_ws": None,        # 브라우저 CDP websocket URL (실시간 영상용)
+            "proc": None,          # 이 스캔이 띄운 크롬 프로세스(중지 시 종료용)
+            "stopped": False,      # 사용자 중지 요청 여부
         }
 
 
@@ -35,6 +37,34 @@ def set_cdp_ws(scan_id: str, ws_url: str) -> None:
         r = _runs.get(scan_id)
         if r is not None:
             r["cdp_ws"] = ws_url
+
+
+def set_proc(scan_id: str, proc) -> None:
+    """이 스캔이 띄운 크롬 프로세스를 등록한다(중지 버튼이 종료할 수 있게)."""
+    with _lock:
+        r = _runs.get(scan_id)
+        if r is not None:
+            r["proc"] = proc
+
+
+def request_stop(scan_id: str) -> None:
+    """사용자 중지: 상태를 stopped 로 바꾸고 등록된 크롬을 종료한다.
+
+    크롬이 죽으면 에이전트의 CDP 호출이 실패해 run_scan_live 가 곧 끝난다.
+    (상태를 즉시 stopped 로 두므로 UI 는 바로 폴링을 멈춘다.)
+    """
+    with _lock:
+        r = _runs.get(scan_id)
+        if r is None:
+            return
+        r["stopped"] = True
+        r["status"] = "stopped"
+        proc = r.get("proc")
+    if proc is not None:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
 
 
 def add_step(scan_id: str, tag: str, text: str) -> None:
@@ -83,6 +113,7 @@ def snapshot(scan_id: str) -> dict | None:
             "target": r["target"],
             "shot": r["shot"],
             "cdp_ws": r["cdp_ws"],
+            "stopped": r["stopped"],
         }
 
 
