@@ -62,7 +62,7 @@ def init_state():
     ss.setdefault("steps", [tuple(s) if isinstance(s, list) else s
                             for s in saved.get("steps", [])])
     ss.setdefault("burp_count", saved.get("burp_count", 0))
-    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, confidence, endpoint, param, payload, evidence, remediation}}
+    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, confidence, endpoint, param, payload, evidence, remediation, findings:[...]}}
     ss.setdefault("current_action", saved.get("current_action", "대기 중"))
     ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
     # 도는 스캔 id 를 복원 → 새로고침해도 진행 중 진단에 다시 붙어 결과가 유실되지 않음
@@ -687,6 +687,7 @@ def _result_rows() -> list[dict]:
             "payload": r.get("payload", ""),
             "evidence": r.get("evidence", ""),
             "remediation": r.get("remediation", ""),
+            "findings": r.get("findings", []),   # JSON 에만 실림(CSV 는 _EXPORT_FIELDS 평면)
         })
     rows.sort(key=lambda x: order.get(x["verdict"], 3))
     return rows
@@ -776,15 +777,27 @@ def render_results_page():
                 if conf:
                     st.markdown(f"**신뢰도** {conf}")
                 st.markdown(f"**엔드포인트** `{r['endpoint']}`")
-                # 삽입위치·페이로드는 공격을 수행한 항목에만 있음(구버전 기록엔 없을 수 있어 get)
-                param = (r.get("param") or "").strip()
-                payload = (r.get("payload") or "").strip()
-                if param:
-                    st.markdown(f"**삽입 위치** `{param}`")
-                if payload:
-                    st.markdown("**사용한 페이로드**")
-                    st.code(payload, language="text")
-                st.markdown(f"**근거(결과)** {r['evidence']}")
+                # 발견 목록: 취약/추가확인으로 찾은 '모든' 포인트를 표로 (신규 스캔부터 존재)
+                findings = r.get("findings") or []
+                if findings:
+                    st.markdown(f"**발견한 취약 포인트 ({len(findings)}건)**")
+                    st.dataframe(
+                        [{"판정": f.get("verdict", ""),
+                          "삽입 위치": f.get("param", ""),
+                          "유형": f.get("type", ""),
+                          "페이로드": f.get("payload", ""),
+                          "결과": f.get("evidence", "")} for f in findings],
+                        use_container_width=True, hide_index=True)
+                else:
+                    # 구버전 기록·단일 발견 폴백: 요약의 삽입위치/페이로드만 표시
+                    param = (r.get("param") or "").strip()
+                    payload = (r.get("payload") or "").strip()
+                    if param:
+                        st.markdown(f"**삽입 위치** `{param}`")
+                    if payload:
+                        st.markdown("**사용한 페이로드**")
+                        st.code(payload, language="text")
+                st.markdown(f"**근거(종합)** {r['evidence']}")
                 st.markdown(f"**조치** {r['remediation']}")
 
 
