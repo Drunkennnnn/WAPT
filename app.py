@@ -684,53 +684,59 @@ def render_composer():
                     with st.chat_message(m["role"]):
                         st.markdown(m["content"])
 
-        # ── 입력 영역(대화창 스타일) — 처리 중엔 ⏹(중지) ──
-        _hr("6px 0")
-        if ss.get("chat_active"):
-            sc1, sc2 = st.columns([12, 1])
+    # ── 입력 바 — 제어 박스와 '분리된 별도 둥근 pill'(아이콘+입력+전송 한 줄). ──
+    #    처리 중엔 ⏹(중지). CSS 로 한 바처럼 보이게(theme: .wapt-inputbar).
+    if ss.get("chat_active"):
+        with st.container(border=True):
+            st.markdown("<span class='wapt-inputbar'></span>", unsafe_allow_html=True)
+            sc1, sc2 = st.columns([13, 1])
             sc1.markdown(f"<div style='padding-top:8px; color:{theme.MUTE};'>"
                          f"답변 생성 중…</div>", unsafe_allow_html=True)
             if sc2.button("⏹", use_container_width=True, help="응답 중지"):
                 j = _chat_jobs.get(ss.chat_active)
                 if j:
-                    j["stop"] = True                  # 다음 라운드에 스레드도 중단
-                _chat_jobs.pop(ss.chat_active, None)   # 결과 폐기 → UI 즉시 중지
+                    j["stop"] = True                   # 다음 라운드에 스레드도 중단
+                _chat_jobs.pop(ss.chat_active, None)    # 결과 폐기 → UI 즉시 중지
                 ss.messages.append({"role": "assistant", "content": "(중지됨)"})
                 ss.chat_active = None
                 st.rerun()
-        else:
-            # 입력 툴바(폼 밖, 즉시 반영): ＋첨부 · 모델 · 사용량 · 강도
-            nonce = ss.get("attach_nonce", 0)
-            attach_key = f"chat_attach_{nonce}"
-            tb = st.columns([0.5, 1.7, 1, 1, 4])
-            with tb[0].popover("＋", use_container_width=True, help="파일 첨부"):
+    else:
+        nonce = ss.get("attach_nonce", 0)
+        attach_key = f"chat_attach_{nonce}"
+        _mshort = s.llm_model.split("/")[-1].split("-")[-1]       # 모델 끝단어(뱃지)
+        _dot = {"낮음": "🟢", "중간": "🟡", "높음": "🔴"}.get(ss.intensity, "·")
+        with st.container(border=True):
+            st.markdown("<span class='wapt-inputbar'></span>", unsafe_allow_html=True)
+            row = st.columns([0.5, 0.75, 0.5, 0.5, 12])
+            with row[0].popover("＋", use_container_width=True, help="파일 첨부"):
                 st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
                                  label_visibility="collapsed",
                                  help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            with tb[1].popover(f"모델 · {s.llm_model.split('/')[-1]}",
-                               use_container_width=True):
+            with row[1].popover(f"⌁ {_mshort}", use_container_width=True,
+                                help=f"모델 · {s.llm_model.split('/')[-1]}"):
                 with st.container(height=300):
                     _render_model_panel(s)
-            with tb[2].popover("사용량", use_container_width=True):
+            with row[2].popover("💳", use_container_width=True, help="사용량"):
                 with st.container(height=260):
                     _render_usage(s)
-            with tb[3].popover(f"강도 · {ss.intensity}", use_container_width=True):
+            with row[3].popover(_dot, use_container_width=True,
+                                help=f"진단 강도 · {ss.intensity}"):
                 lvls = ["낮음", "중간", "높음"]
-                ss.intensity = st.radio("진단 수준", lvls, index=lvls.index(ss.intensity),
-                    help="낮음=징후만 / 중간=취약 증명(비파괴) / 높음=적극 익스플로잇·추출(허가 대상만)")
-            # 텍스트 + ↑(작게). Enter 로도 전송.
-            with st.form("composer_chat", clear_on_submit=True, border=False):
-                fc1, fc2 = st.columns([16, 1])
-                msg = fc1.text_input("메시지", label_visibility="collapsed",
-                                     placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
-                                                 "(예: SI 진단해줘 / SI 결과 알려줘)")
-                sent = fc2.form_submit_button("↑", use_container_width=True,
-                                              type="primary")
-            if sent:
-                _submit_chat(msg, ss.get(attach_key))
-                ss.attach_nonce = nonce + 1           # 첨부 입력 초기화
-                st.rerun()
-                st.rerun()
+                v = st.segmented_control("강도", lvls, default=ss.intensity,
+                                         label_visibility="collapsed")
+                ss.intensity = v or ss.intensity
+            with row[4]:
+                with st.form("composer_chat", clear_on_submit=True, border=False):
+                    fc1, fc2 = st.columns([16, 1])
+                    msg = fc1.text_input("메시지", label_visibility="collapsed",
+                                         placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
+                                                     "(예: SI 진단해줘 / SI 결과 알려줘)")
+                    sent = fc2.form_submit_button("↑", use_container_width=True,
+                                                  type="primary")
+                if sent:
+                    _submit_chat(msg, ss.get(attach_key))
+                    ss.attach_nonce = nonce + 1          # 첨부 입력 초기화
+                    st.rerun()
 
 
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
