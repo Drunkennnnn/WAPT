@@ -352,15 +352,31 @@ def status_summary() -> dict:
 
 
 # ── LLM 채팅이 호출하는 도구들 ────────────────────────────
-def tool_start_scan(codes: list | None = None) -> dict:
+def tool_start_scan(codes: list | None = None, intensity: str | None = None,
+                    scope_mode: str | None = None, scope_focus: str | None = None,
+                    host: str | None = None, env: str | None = None) -> dict:
     """채팅이 항목(들)을 '실제로 진단 시작'한다. 백그라운드로 돌고 라이브 화면에 보인다.
 
-    여러 항목이면 첫 항목을 시작하고 나머지는 대기열(ss.scan_queue)에 넣어, 끝날 때마다
-    자동으로 다음을 돌린다(스캔은 동시 1개만 가능하므로 순차 실행).
+    현재 '진단 설정' 패널 값(ss.*)을 그대로 쓰되, 프롬프트에서 넘어온 옵션
+    (강도·범위·대상·환경)이 있으면 그것만 덮어쓴다 — 설정 + 프롬프트 옵션이 한 번에 반영.
+    여러 항목이면 첫 항목을 시작하고 나머지는 대기열(ss.scan_queue)에 순차 실행.
     """
     if ss.active_scan:
         return {"error": "이미 진단이 진행 중입니다 — 끝난 뒤 다시 요청하세요.",
                 "running": ss.current_action}
+    # 프롬프트로 들어온 추가 옵션만 현재 설정 위에 덮어쓴다(나머지는 패널 설정 유지)
+    if intensity in ("낮음", "중간", "높음"):
+        ss.intensity = intensity
+    if scope_mode in ("전체 자동 순회", "특정 구역 집중"):
+        ss.scope_mode = scope_mode
+    if scope_focus is not None:
+        ss.scope_focus = scope_focus.strip()
+        if ss.scope_focus:
+            ss.scope_mode = "특정 구역 집중"
+    if host:
+        ss.host = host.strip()
+    if env in ("조치 전", "조치 후"):
+        ss.env = env
     if not codes:                 # 항목 미지정 → 제어판에서 선택된 항목 사용
         codes = [ss.selected]
     valid, unknown = [], []
@@ -562,9 +578,8 @@ def _start_scan_from_compose():
     ).start()
 
 
-@st.dialog("고급 설정", width="large")
-def _advanced_dialog():
-    """자주 안 바꾸는 설정은 모달로 — 제어 박스가 길게 늘어지지 않게."""
+def _advanced_panel():
+    """자주 안 바꾸는 설정 — 팝오버(드롭다운) 안에서 스크롤로 보여준다(모달·늘어짐 X)."""
     ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
                       index=0 if ss.env == "조치 전" else 1, horizontal=True)
     with st.expander("로그인 계정 " + ("설정됨" if ss.login_id else "(선택)")):
@@ -627,12 +642,16 @@ def render_composer():
         else:
             ss.scope_focus = ""
 
-        # 3행: 크롤 / 고급 설정(모달) / 진단 시작 / 중지 — 한 줄로 정리
+        # 3행: 크롤(팝오버) / 고급 설정(팝오버) / 진단 시작 / 중지
+        # 팝오버 = 드롭다운(진단 항목처럼). 길면 안에서 스크롤 → 박스가 안 늘어나고 모달도 아님.
         cc1, cc2, cc3, cc4 = st.columns([1.3, 1, 1.3, 0.8])
         with cc1:
-            render_crawl()
-        if cc2.button("고급 설정", use_container_width=True):
-            _advanced_dialog()          # 길게 늘어지지 않게 모달로 분리
+            with st.popover("사이트 크롤", use_container_width=True):
+                render_crawl()
+        with cc2:
+            with st.popover("고급 설정", use_container_width=True):
+                with st.container(height=360):      # 길어도 안에서만 스크롤
+                    _advanced_panel()
         ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
         if cc3.button("진단 시작", use_container_width=True, type="primary",
                       disabled=bool(ss.active_scan)):
@@ -644,6 +663,15 @@ def render_composer():
             ss.scan_queue = []
             ss.current_action = "진단 중지 중…"
             st.rerun()
+
+        # ── 대화 기록 — 박스 '안' 스크롤 영역(설정 위로 안 올라가게) ──
+        if ss.messages:
+            st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
+                        f" margin:8px 0;'>", unsafe_allow_html=True)
+            with st.container(height=240, border=False):
+                for m in ss.messages[-20:]:
+                    with st.chat_message(m["role"]):
+                        st.markdown(m["content"])
 
         # ── 채팅 입력(폼) — 같은 박스 안, Enter 로 전송. 첨부는 접이식으로 깔끔하게 ──
         st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
@@ -1111,9 +1139,8 @@ if ss.page == "결과":
 elif ss.page == "파일":
     render_files_page()
 else:
-    # 위: 브라우저(라이브 뷰) / 대화 기록 / 아래: 제어+채팅 통합 박스(render_composer).
+    # 위: 브라우저(라이브 뷰) / 아래: 제어+대화기록+채팅 입력을 한 박스(render_composer).
     render_live()
-    render_chat_history()
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
     render_composer()
 
