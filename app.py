@@ -31,15 +31,19 @@ from jutonggi import load_items
 
 st.set_page_config(page_title="WAPT Console", layout="wide")
 st.markdown(theme.css(), unsafe_allow_html=True)
-# Streamlit 기본 툴바/푸터 숨기고 본문 위 여백 확보 (깔끔하게)
+# 헤더는 '네이티브 그대로' 둔다 — display:none 으로 숨기면 사이드바 펼침(>>) 버튼까지
+# 사라져 다시 못 연다. 그래서 헤더는 건드리지 않고 툴바(Deploy/메뉴)·푸터만 숨긴다.
+# 추가로 '접힌 사이드바 펼침' 버튼은 버전별 testid 를 모두 강제 노출한다.
 st.markdown(
     "<style>"
-    # 헤더는 '숨기지' 않고 투명 처리 — 숨기면 사이드바 펼침(>>) 버튼도 사라져 못 연다.
-    "header[data-testid='stHeader']{background:transparent;}"
-    "[data-testid='stToolbar']{display:none;}"          # Deploy/메뉴만 숨김
-    "[data-testid='stSidebarCollapsedControl']{z-index:1000;}"  # 펼침 버튼 항상 위로
+    "[data-testid='stToolbar']{display:none;}"
     "footer{display:none;}"
-    ".block-container{padding-top:1.4rem !important;}"
+    "[data-testid='stSidebarCollapsedControl'],"
+    "[data-testid='stExpandSidebarButton'],"
+    "[data-testid='collapsedControl']{"
+    "display:flex !important;visibility:visible !important;opacity:1 !important;"
+    "z-index:1000000 !important;pointer-events:auto !important;}"
+    ".block-container{padding-top:1.2rem !important;}"
     "</style>", unsafe_allow_html=True)
 
 ITEMS = load_items()
