@@ -182,8 +182,11 @@ def chat(user_text: str,
          items: list[dict],
          handlers: dict[str, Callable[..., dict]],
          settings: dict | None = None,
-         images: list[str] | None = None) -> str:
+         images: list[str] | None = None,
+         stop_check: Callable[[], bool] | None = None) -> str:
     """사용자 입력 한 건을 처리하고 어시스턴트 답변(문자열)을 돌려준다.
+
+    stop_check : 라운드마다 호출해 True 면 즉시 중단('(중지됨)' 반환).
 
     history  : [{"role": "user"|"assistant", "content": str}, ...]  (이번 입력 제외)
     handlers : {"start_scan": fn(codes), "select_item": fn(code),
@@ -206,6 +209,8 @@ def chat(user_text: str,
 
     try:
         for _ in range(MAX_TOOL_ROUNDS):
+            if stop_check and stop_check():
+                return "(중지됨)"
             resp = client.chat.completions.create(
                 model=s.llm_model, messages=messages, tools=TOOLS, temperature=0.3,
             )
