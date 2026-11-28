@@ -536,109 +536,103 @@ def render_sidebar():
 
 
 def render_header():
-    """상단 바: 제목 · 진단설정/크롤/모델 팝오버(항상 보임)."""
-    top = st.columns([2.6, 0.95, 0.95, 0.95])
-    with top[0]:
-        st.markdown(
-            f"<div style='display:flex; align-items:center; gap:10px;'>"
-            f"<span style='font-size:19px; font-weight:600; color:{theme.INK};'>"
-            f"WAPT Console</span></div>",
-            unsafe_allow_html=True)
-    with top[1]:
-        # 모달(dialog)로 열어, '진단 시작'(st.rerun) 시 자동으로 닫히게 한다.
-        # (st.popover 는 안쪽 버튼을 눌러도 서버에서 닫을 방법이 없다.)
-        if st.button("⚙ 진단 설정", use_container_width=True):
-            _settings_dialog()
-    with top[2]:
-        with st.popover("🕸 사이트 크롤", use_container_width=True):
-            render_crawl()
-    with top[3]:
-        with st.popover(f"⚙ {config.get_settings().llm_model.split('/')[-1]}",
-                        use_container_width=True):
-            render_settings()
+    """상단 바: 제품명만. 설정·크롤·모델은 입력부 위 제어 박스(render_compose)로 통합."""
+    st.markdown(
+        f"<div style='font-size:19px; font-weight:600; color:{theme.INK};'>"
+        f"WAPT Console</div>", unsafe_allow_html=True)
     st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
                 f" margin:8px 0 16px;'>", unsafe_allow_html=True)
 
 
-@st.dialog("진단 설정", width="large")
-def _settings_dialog():
-    """진단 설정을 모달로 연다. 안쪽 '진단 시작'이 st.rerun 하면 모달이 자동으로 닫힌다."""
-    render_control()
+def _start_scan_from_compose():
+    """제어 박스의 '진단 시작' — 백그라운드 스레드 실행(기존 흐름 그대로)."""
+    sid = uuid.uuid4().hex
+    scan_store.new_run(sid, ss.selected, ss.host)
+    ss.active_scan = sid
+    state_store.save(ss)
+    threading.Thread(
+        target=agent_runner.run_scan_live,
+        args=(sid, ss.host, ss.selected, ss.max_rounds, scan_options()),
+        daemon=True,
+    ).start()
 
 
-def render_control():
+def render_compose():
+    """채팅 입력창 '바로 위' 한 박스 — 대상·수준·범위·항목·Burp·크롤·고급설정·진단시작.
+
+    기존 render_control/render_crawl/render_settings 의 '로직'을 재사용하되 배치만 통합한다.
+    ss.* 키·scan_options() 계약·진단 시작 스레드 흐름은 그대로 둔다.
+    """
     with st.container(border=True):
-        st.markdown(theme.panel_label("제어 · 명령"), unsafe_allow_html=True)
-        ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
-                          index=0 if ss.env == "조치 전" else 1, horizontal=True)
+        # 1행: 대상 / 진단 수준 / Burp
+        c1, c2, c3 = st.columns([1.5, 1.2, 0.8])
+        with c1:
+            tnames = list(TARGETS)
+            cur = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
+            tsel = st.radio("대상", tnames, index=tnames.index(cur), horizontal=True)
+            if TARGETS[tsel] is None:
+                ss.host = st.text_input("호스트", ss.host,
+                                        label_visibility="collapsed",
+                                        placeholder="호스트 직접 입력")
+            else:
+                ss.host = TARGETS[tsel]
+        with c2:
+            lvls = ["낮음", "중간", "높음"]
+            ss.intensity = st.radio("진단 수준", lvls,
+                                    index=lvls.index(ss.intensity), horizontal=True,
+                                    help="낮음=징후만 / 중간=취약 증명(비파괴) / "
+                                         "높음=적극 익스플로잇·데이터 추출(허가 대상만)")
+        with c3:
+            ss.use_burp = st.toggle("Burp 경유", ss.use_burp,
+                                    help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
 
-        # 진단 대상 — 프리셋(사용자/관리자) 또는 직접 입력
-        tnames = list(TARGETS)
-        cur = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
-        tsel = st.radio("진단 대상", tnames, index=tnames.index(cur), horizontal=True)
-        if TARGETS[tsel] is None:
-            ss.host = st.text_input("호스트 직접 입력", ss.host)
-        else:
-            ss.host = TARGETS[tsel]
-            st.caption(f"대상: http://{ss.host}/")
-
-        # 사이트 로그인 계정 — 주면 에이전트가 먼저 로그인 후 점검
-        with st.expander("로그인 계정 " + ("● 설정됨" if ss.login_id else "(선택)")):
-            ss.login_id = st.text_input("아이디", ss.login_id)
-            ss.login_pw = st.text_input("비밀번호", ss.login_pw, type="password")
-            ss.login_url = st.text_input("로그인 페이지 URL (비우면 자동 탐색)",
-                                         ss.login_url, placeholder="예: /loginForm.do")
-            st.caption("계정은 이 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
-
-        labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
-        sel_idx = next((i for i, it in enumerate(ITEMS)
-                        if it["code"] == ss.selected), 0)
-        choice = st.selectbox("진단 항목 (주통기)", labels, index=sel_idx)
-        ss.selected = ITEMS[labels.index(choice)]["code"]
-
-        # 진단 수준 (공격 강도)
-        lvls = ["낮음", "중간", "높음"]
-        ss.intensity = st.selectbox("진단 수준 (공격 강도)", lvls,
-                                    index=lvls.index(ss.intensity))
-        st.caption({"낮음": "비파괴 탐지만 — 징후만 관찰",
-                    "중간": "일반 페이로드로 취약 증명 (파괴 X)",
-                    "높음": "⚠ 적극 익스플로잇·데이터 추출까지 (허가 대상만)"}[ss.intensity])
-
-        # 순회 범위
-        modes = ["전체 자동 순회", "특정 구역 집중"]
-        ss.scope_mode = st.radio("순회 범위", modes,
-                                 index=modes.index(ss.scope_mode))
+        # 2행: 진단 항목 / 순회 범위
+        c4, c5 = st.columns([1.6, 1.2])
+        with c4:
+            labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
+            sel_idx = next((i for i, it in enumerate(ITEMS)
+                            if it["code"] == ss.selected), 0)
+            choice = st.selectbox("진단 항목", labels, index=sel_idx)
+            ss.selected = ITEMS[labels.index(choice)]["code"]
+        with c5:
+            modes = ["전체 자동 순회", "특정 구역 집중"]
+            ss.scope_mode = st.radio("순회 범위", modes,
+                                     index=modes.index(ss.scope_mode), horizontal=True)
         if ss.scope_mode == "특정 구역 집중":
-            ss.scope_focus = st.text_input("집중할 구역 (자유 설명)", ss.scope_focus,
+            ss.scope_focus = st.text_input("집중 구역", ss.scope_focus,
                                            placeholder="예: 로그인/검색 페이지 위주")
         else:
             ss.scope_focus = ""
-            st.caption("사이트 전체 페이지·입력 포인트를 에이전트가 자율 순회")
 
+        # 3행: 사이트 크롤 / 고급 설정
+        cc1, cc2 = st.columns([1, 1])
+        with cc1:
+            render_crawl()
+        with cc2:
+            with st.expander("고급 설정"):
+                ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
+                                  index=0 if ss.env == "조치 전" else 1, horizontal=True)
+                with st.expander("로그인 계정 "
+                                 + ("설정됨" if ss.login_id else "(선택)")):
+                    ss.login_id = st.text_input("아이디", ss.login_id)
+                    ss.login_pw = st.text_input("비밀번호", ss.login_pw, type="password")
+                    ss.login_url = st.text_input("로그인 URL (비우면 자동 탐색)",
+                                                 ss.login_url, placeholder="예: /loginForm.do")
+                    st.caption("계정은 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
+                ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500,
+                                          ss.max_rounds, step=5)
+                ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
+                ss.chrome_mode = "launch"   # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
+                st.divider()
+                render_settings()           # 모델·API 키·사용량
 
-        ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 500, ss.max_rounds,
-                                   step=5)
-        ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
-        # 크롬 실행 방식은 'launch'(콘솔이 크롬 직접 띄움 + 실시간 화면)로 통일한다.
-        # AI 가 크롬을 조작하는 모습 + 실시간 화면 + Burp 경유를 한 번에 제공한다.
-        ss.chrome_mode = "launch"
-        ss.use_burp = st.checkbox("Burp 경유 (트래픽을 프록시로)", ss.use_burp,
-                                  help="Burp 를 127.0.0.1:8080 에 먼저 띄워야 함")
-
-        b1, b2 = st.columns([3, 1])
-        if b1.button("▶ 진단 시작", use_container_width=True, type="primary",
+        # 4행: 진단 시작 / 중지
+        b1, b2 = st.columns([4, 1])
+        if b1.button("진단 시작", use_container_width=True, type="primary",
                      disabled=bool(ss.active_scan)):
-            sid = uuid.uuid4().hex
-            scan_store.new_run(sid, ss.selected, ss.host)
-            ss.active_scan = sid
-            state_store.save(ss)   # 진행 중 id 저장 → 새로고침해도 이 진단에 다시 붙음
-            threading.Thread(
-                target=agent_runner.run_scan_live,
-                args=(sid, ss.host, ss.selected, ss.max_rounds, scan_options()),
-                daemon=True,
-            ).start()
+            _start_scan_from_compose()
             st.rerun()
-        if b2.button("■", use_container_width=True, disabled=not ss.active_scan,
+        if b2.button("중지", use_container_width=True, disabled=not ss.active_scan,
                      help="진행 중인 진단을 중지합니다"):
             scan_store.request_stop(ss.active_scan)
             ss.scan_queue = []
@@ -1059,9 +1053,10 @@ if ss.page == "결과":
 elif ss.page == "파일":
     render_files_page()
 else:
-    # 위: 라이브 뷰(전체 폭) / 아래: 채팅 입력. 제어·모델은 헤더 팝오버.
+    # 위: 브라우저(라이브 뷰) / 중간: 제어 박스(render_compose) / 아래: 채팅 입력.
     render_live()
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+    render_compose()
     render_chat()
 
 
