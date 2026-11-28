@@ -18,6 +18,7 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 from browser_use.browser.local import find_binary
 
@@ -213,17 +214,30 @@ class CDPLive:
     """CDP 로 붙어 스크린샷을 찍고 알림창을 자동 확인한다. 자체 스레드/루프에서 돈다."""
 
     def __init__(self, ws_url: str, scan_id: str, interval: float = 1.0,
-                 prefer_host: str = ""):
+                 prefer_host: str = "", block_host: str = ""):
         self.ws_url = ws_url
         self.scan_id = scan_id
         self.interval = interval
         self.prefer_host = prefer_host
+        # 범위 밖 호스트 하드 차단용 '허용 호스트'. 비우면 차단 안 함.
+        # (raw HTTP 의 block_out_of_scope 와 동일한 정책을 브라우저에도 코드로 적용)
+        self.block_host = (block_host or "").strip()
+        self._blocked_hosts: set[str] = set()   # 로그 1회용
         self._id = 0
         self._pending: dict[int, asyncio.Future] = {}
         self._sessions: list[str] = []
         self._urls: dict[str, str] = {}   # sessionId -> 현재 URL
         self._stop = False
         self.ws = None
+
+    def _in_scope(self, url: str) -> bool:
+        """요청 URL 이 허용 호스트 범위 안인가(차단 비활성 시 항상 True)."""
+        if not self.block_host:
+            return True
+        host = urlparse(url).hostname or ""
+        if not host:               # about:blank, data:, blob: 등은 통과
+            return True
+        return self.block_host in host or host in self.block_host
 
     def _pick_session(self) -> str | None:
         """스크린샷 찍을 세션 선택 — 대상 호스트 > http 페이지 > 최근 세션."""
@@ -309,6 +323,11 @@ class CDPLive:
                     self._sessions.append(sid)
                     self._urls[sid] = ti.get("url", "")
                     await self._send_nowait(sid, "Page.enable")
+                    # 범위 밖 호스트 하드 차단: Fetch 로 모든 요청을 가로채 호스트 검사.
+                    # (enable 하면 모든 요청이 멈추므로 requestPaused 에서 반드시
+                    #  continue/fail 로 풀어줘야 한다 — 아래 _recv_loop 에서 처리)
+                    if self.block_host:
+                        await self._send_nowait(sid, "Fetch.enable", {})
                     # 모달 대화상자 무력화 먼저 주입(새 문서 + 현재 문서) — alert 레이스 제거
                     await self._send_nowait(sid, "Page.addScriptToEvaluateOnNewDocument",
                                             {"source": _DIALOG_JS})
@@ -337,3 +356,27 @@ class CDPLive:
                 await self._send_nowait(sess, "Page.handleJavaScriptDialog",
                                         {"accept": True})
                 scan_store.add_step(self.scan_id, "obs", "JS 대화상자 자동 확인(accept)")
+            elif method == "Fetch.requestPaused":
+                # 모든 요청이 여기서 멈춘다 → 범위 안이면 통과, 밖이면 차단.
+                p = m.get("params", {})
+                rid = p.get("requestId")
+                url = (p.get("request") or {}).get("url", "")
+                try:
+                    if self._in_scope(url):
+                        await self._send_nowait(sess, "Fetch.continueRequest",
+                                                {"requestId": rid})
+                    else:
+                        await self._send_nowait(sess, "Fetch.failRequest",
+                            {"requestId": rid, "errorReason": "BlockedByClient"})
+                        host = urlparse(url).hostname or url[:40]
+                        if host not in self._blocked_hosts:
+                            self._blocked_hosts.add(host)
+                            scan_store.add_step(self.scan_id, "obs",
+                                f"범위 밖 호스트 차단(브라우저): {host}")
+                except Exception:
+                    # 어떤 경우에도 요청을 매달아두지 않도록 best-effort 로 풀어준다
+                    try:
+                        await self._send_nowait(sess, "Fetch.continueRequest",
+                                                {"requestId": rid})
+                    except Exception:
+                        pass
