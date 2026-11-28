@@ -227,22 +227,23 @@ def _render_usage(s):
 
     info = ss.get("usage_info")
     if not info:
+        st.markdown(theme.usage_donut(None, None, empty=True), unsafe_allow_html=True)
         st.caption("‘사용량 새로고침’을 눌러 현재 사용액·잔여 크레딧을 확인하세요.")
         return
 
     used = info.get("usage")
     limit = info.get("limit")
     remaining = info.get("limit_remaining")
-    c1, c2 = st.columns(2)
-    c1.metric("사용액", f"${used:.4f}" if isinstance(used, (int, float)) else "—")
+    # 사용률 도넛(한도 있으면 비율 링+%, 무제한이면 사용액 폴백 — theme.usage_donut).
+    st.markdown(theme.usage_donut(used, limit), unsafe_allow_html=True)
+    if isinstance(used, (int, float)):
+        st.caption(f"사용액: ${used:.4f}")
     if isinstance(remaining, (int, float)):
-        c2.metric("잔여 크레딧", f"${remaining:.4f}")
-    elif isinstance(limit, (int, float)):
-        c2.metric("잔여 크레딧", "—")
-    else:
-        c2.metric("한도", "무제한(계정 잔액까지)")
+        st.caption(f"잔여 크레딧: ${remaining:.4f}")
     if isinstance(limit, (int, float)):
         st.caption(f"키 한도: ${limit:.2f}")
+    else:
+        st.caption("한도: 무제한(계정 잔액까지)")
     if info.get("is_free_tier"):
         st.caption("무료 등급 키입니다.")
     st.caption("※ 전체 내역은 openrouter.ai/activity 에서 확인하세요.")
@@ -623,6 +624,25 @@ def _hr(margin="8px 0"):
                 f"margin:{margin};'>", unsafe_allow_html=True)
 
 
+# 강도 현재값 색점(안전=초록·표준=주황·공세적=빨강 → 낮음/중간/높음).
+_INT_DOT = {"낮음": "🟢", "중간": "🟠", "높음": "🔴"}
+
+
+def _usage_chip_label() -> tuple[str, str]:
+    """작성 바 사용량 칩 — 💳 + 사용률 색점(상시 암시) 과 help(이름+현재값)."""
+    info = ss.get("usage_info")
+    if info:
+        used, limit = info.get("usage"), info.get("limit")
+        if isinstance(limit, (int, float)) and limit > 0 and isinstance(used, (int, float)):
+            pct = used / limit
+            dot = "🔴" if pct >= 0.9 else ("🟠" if pct >= 0.7 else "🟢")
+            return (f"💳{dot}",
+                    f"API 사용량 · ${used:.2f}/${limit:.0f} ({pct * 100:.0f}%)")
+        if isinstance(used, (int, float)):
+            return "💳⚪", f"API 사용량 · ${used:.4f} 사용 · 한도 무제한"
+    return "💳", "API 사용량 · 미조회(열어서 ‘새로고침’)"
+
+
 def render_composer():
     """제어 + 채팅 입력을 '한 박스'로 통합 — Claude Code 입력바처럼 설정은 '칩'(팝오버)으로.
 
@@ -632,44 +652,54 @@ def render_composer():
     s = config.get_settings()
     ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
     with st.container(border=True):
-        # ── 설정 7요소를 '한 줄'로: 대상·항목·범위·Burp·고급·진단시작·중지 ──
-        #    각 칩은 짧은 라벨(선택값 요약)만, 긴 선택지·설명은 팝오버 안으로.
-        ch = st.columns([1.1, 1.1, 1.1, 0.8, 0.8, 1.4])
+        # 설정 줄 아이콘 버튼 스코프 마커(theme: .wapt-ctrlbar).
+        st.markdown("<span class='wapt-ctrlbar'></span>", unsafe_allow_html=True)
+        # ── 설정 7요소를 '한 줄'로, 바에는 '아이콘만' 노출(이름·현재값은 help 툴팁) ──
+        #    대상🎯 항목📋 범위🧭 Burp🛡 고급⚙ 시작▶/중지⏸. 선택지·설명은 팝오버 안.
+        ch = st.columns([1, 1, 1, 1, 1, 1, 18], gap="small")
         cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
         _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
-        with ch[0].popover(f"대상 · {_tshort}", use_container_width=True):
+        with ch[0].popover("🎯", use_container_width=True,
+                           help=f"진단 대상 · 현재: {_tshort} ({ss.host})"):
             tnames = list(TARGETS)
             tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
             ss.host = (st.text_input("호스트 직접 입력", ss.host)
                        if TARGETS[tsel] is None else TARGETS[tsel])
         cur_code = next((it["code"] for it in ITEMS if it["code"] == ss.selected),
                         ITEMS[0]["code"])
-        with ch[1].popover(f"항목 · {cur_code}", use_container_width=True):
+        _cur_name = next((it["name"] for it in ITEMS if it["code"] == cur_code), "")
+        with ch[1].popover("📋", use_container_width=True,
+                           help=f"진단 항목 · 현재: {cur_code} {_cur_name}"):
             labels = [f"{it['code']} · {it['name']}" for it in ITEMS]
             idx = next((i for i, it in enumerate(ITEMS) if it["code"] == ss.selected), 0)
             choice = st.selectbox("진단 항목", labels, index=idx,
                                   label_visibility="collapsed")
             ss.selected = ITEMS[labels.index(choice)]["code"]
         _sm = {"전체 자동 순회": "전체", "특정 구역 집중": "특정구역"}.get(ss.scope_mode, "전체")
-        with ch[2].popover(f"범위 · {_sm}", use_container_width=True):
+        with ch[2].popover("🧭", use_container_width=True,
+                           help=f"순회 범위 · 현재: {ss.scope_mode}"):
             modes = ["전체 자동 순회", "특정 구역 집중"]
             ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode))
             ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
                                             placeholder="예: 로그인/검색 페이지 위주")
                               if ss.scope_mode == "특정 구역 집중" else "")
         with ch[3]:
-            ss.use_burp = st.toggle("Burp", ss.use_burp,
-                                    help="Burp 경유 — 127.0.0.1:8080 에 먼저 띄울 것")
-        with ch[4].popover("고급", use_container_width=True):
+            # Burp: 토글 유지, 라벨은 🛡 아이콘만. on/off 는 스위치 채움으로 표시.
+            ss.use_burp = st.toggle(
+                "🛡", ss.use_burp,
+                help=f"Burp 프록시 경유(127.0.0.1:8080 선실행) · 현재: "
+                     f"{'켜짐' if ss.use_burp else '꺼짐'}")
+        with ch[4].popover("⚙", use_container_width=True,
+                           help="고급 설정 · 사이트 크롤"):
             t1, t2 = st.tabs(["고급 설정", "사이트 크롤"])
             with t1:
                 with st.container(height=320):
                     _advanced_panel()
             with t2:
                 render_crawl()
-        # 진단 시작/중지를 상태형 '단일 버튼'으로 — active_scan 여부로 토글
+        # 진단 시작/중지를 상태형 '단일 아이콘 버튼'으로 — active_scan 여부로 토글
         if ss.active_scan:
-            if ch[5].button("⏸ 중지", use_container_width=True,
+            if ch[5].button("⏸", use_container_width=True,
                             help="진행 중인 진단 중지(협조적 — 브라우저를 닫아 다음 "
                                  "가능 지점에서 멈춥니다. 즉시 강제종료는 아님)"):
                 scan_store.request_stop(ss.active_scan)
@@ -677,7 +707,8 @@ def render_composer():
                 ss.current_action = "진단 중지 중…"
                 st.rerun()
         else:
-            if ch[5].button("▶ 진단 시작", use_container_width=True, type="primary"):
+            if ch[5].button("▶", use_container_width=True, type="primary",
+                            help="진단 시작(현재 설정 적용)"):
                 _start_scan_from_compose()
                 st.rerun()
 
@@ -720,20 +751,24 @@ def render_composer():
                                                  "(예: SI 진단해줘 / SI 결과 알려줘)")
                 sent = fc2.form_submit_button("↑", use_container_width=True,
                                               type="primary")
-            # 2줄: 아이콘+라벨 칩 — 투명·좌측 flush(흰 알약 아님). 폼 밖이라 즉시 반영.
-            cp = st.columns([1, 1.3, 1.1, 1.2, 6])
-            with cp[0].popover("＋ 첨부", use_container_width=False, help="파일 첨부"):
+            # 2줄: 아이콘 칩 — 바엔 아이콘만(이름·현재값은 help). 폼 밖이라 즉시 반영.
+            _ulabel, _uhelp = _usage_chip_label()
+            cp = st.columns([1, 1, 1, 1, 16], gap="small")
+            with cp[0].popover("＋", use_container_width=False,
+                               help="파일 첨부 · 이미지·PDF·문서·md·json 등"):
                 st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
                                  label_visibility="collapsed",
                                  help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            with cp[1].popover(f"◆ {_mshort}", use_container_width=False,
-                               help=f"모델 · {s.llm_model.split('/')[-1]}"):
+            with cp[1].popover("◆", use_container_width=False,
+                               help=f"모델 · {s.llm_model.split('/')[-1]} ({_mshort})"):
                 with st.container(height=300):
                     _render_model_panel(s)
-            with cp[2].popover("💳 사용량", use_container_width=False):
-                with st.container(height=260):
+            with cp[2].popover(_ulabel, use_container_width=False, help=_uhelp):
+                with st.container(height=300):
                     _render_usage(s)
-            with cp[3].popover(f"⚡ 강도·{ss.intensity}", use_container_width=False):
+            with cp[3].popover(f"⚡{_INT_DOT.get(ss.intensity, '')}",
+                               use_container_width=False,
+                               help=f"진단 강도 · 현재: {ss.intensity}"):
                 lvls = ["낮음", "중간", "높음"]
                 v = st.segmented_control("강도", lvls, default=ss.intensity,
                                          label_visibility="collapsed")
