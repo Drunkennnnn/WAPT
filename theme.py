@@ -89,16 +89,23 @@ def css() -> str:
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
     div[data-testid="stTextInput"] input{{
     border:none !important; background:transparent !important; box-shadow:none !important; }}
-  /* 아래 칩: 흰 알약 아님 — 투명·작게·좌측 정렬로 바 안쪽에 flush */
+  /* 아래 칩: 흰 알약 아님 — 투명·아이콘만(흰 박스·▾ 캐럿 제거) */
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
     [data-testid="stPopover"] button{{
-    background:transparent !important; border:none !important; color:{MUTE} !important;
-    box-shadow:none !important; border-radius:9px !important;
-    padding:2px 6px !important; font-size:15px !important; font-weight:600 !important;
+    background:transparent !important; border:none !important; box-shadow:none !important;
+    border-radius:9px !important; padding:2px 6px !important;
     justify-content:center !important; text-align:center !important;
-    min-width:34px !important; min-height:30px !important; }}
+    min-width:36px !important; min-height:32px !important; }}
+  /* 아이콘 글리프 크게·또렷(INK) */
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
-    [data-testid="stPopover"] button *{{ color:{MUTE} !important; }}
+    [data-testid="stPopover"] button [data-testid="stMarkdownContainer"] p{{
+    font-size:18px !important; line-height:1 !important; margin:0 !important;
+    color:{INK} !important; font-weight:600 !important; }}
+  /* popover 기본 ▾ 캐럿(material/svg) 숨김 — 아이콘만 남긴다 */
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    [data-testid="stPopover"] button [data-testid="stIconMaterial"],
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    [data-testid="stPopover"] button svg{{ display:none !important; }}
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
     [data-testid="stPopover"] button:hover{{ background:{BEIGE} !important; }}
   /* 칩 줄 위아래 여백 축소(바 안쪽 테두리처럼 붙게) */
@@ -110,20 +117,50 @@ def css() -> str:
     height:40px; padding:0 !important; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
-  /* 설정 줄 컨트롤 — 바에 노출되는 트리거를 '아이콘 정사각 버튼'으로(라벨 텍스트 제거).
-     팝오버 '내부' 버튼은 별도 서피스라 영향 없음. */
+  /* 설정 줄 컨트롤 — 바 트리거를 '아이콘만'으로: 흰 박스·테두리·그림자·▾ 캐럿 제거,
+     아이콘 글리프 확대. 팝오버 '내부'(stPopoverBody)는 별도 서피스라 영향 없음. */
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
     [data-testid="stPopover"] button,
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
-    .stButton button{{
-    width:100% !important; min-width:40px; height:38px !important; padding:0 !important;
-    border-radius:9px !important; font-size:16px !important; font-weight:600 !important;
+    .stButton button:not([kind="primary"]){{
+    background:transparent !important; border:none !important; box-shadow:none !important;
+    width:100% !important; min-width:40px; height:40px !important; padding:0 !important;
+    border-radius:10px !important;
     display:flex; align-items:center; justify-content:center; }}
-  /* Burp 토글(🛡) — 아이콘+스위치를 아이콘 줄 높이에 맞춰 세로 가운데 */
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
-    [data-testid="stToggle"]{{ display:flex; align-items:center; min-height:38px; }}
+    [data-testid="stPopover"] button:hover,
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    .stButton button:not([kind="primary"]):hover:enabled{{ background:{BEIGE} !important; }}
+  /* 강조(진단 시작 ▶) 버튼: 캐러멜 유지·아이콘만·정사각 */
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    .stButton button[kind="primary"]{{
+    width:100% !important; min-width:40px; height:40px !important; padding:0 !important;
+    border-radius:10px !important;
+    display:flex; align-items:center; justify-content:center; }}
+  /* 아이콘 글리프 크게 (비강조=INK, 강조=흰색) */
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    [data-testid="stPopover"] button [data-testid="stMarkdownContainer"] p,
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    .stButton button:not([kind="primary"]) [data-testid="stMarkdownContainer"] p{{
+    font-size:19px !important; line-height:1 !important; margin:0 !important;
+    color:{INK} !important; }}
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    .stButton button[kind="primary"] [data-testid="stMarkdownContainer"] p{{
+    font-size:18px !important; line-height:1 !important; margin:0 !important;
+    color:#fff !important; }}
+  /* popover 기본 ▾ 캐럿(material/svg) 숨김 */
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    [data-testid="stPopover"] button [data-testid="stIconMaterial"],
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    [data-testid="stPopover"] button svg{{ display:none !important; }}
+  /* Burp 토글(🛡) — 세로 가운데 + 라벨 이모지 확대, 캐럿 없음 */
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    [data-testid="stToggle"]{{ display:flex; align-items:center; min-height:40px; }}
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
     [data-testid="stToggle"] label{{ gap:4px !important; }}
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-ctrlbar)
+    [data-testid="stToggle"] label [data-testid="stMarkdownContainer"] p{{
+    font-size:17px !important; margin:0 !important; }}
   /* 라이브 영상 iframe — st.iframe 에 넘긴 16:9 고정 치수(818x460)를 '그대로' 쓴다.
      aspect-ratio 로 높이를 재계산하지 않으므로 st.iframe height 와 어긋나지 않음
      → 박스 밖으로 넘치거나 아래 토글/Burp 줄과 겹치지 않는다. 좁으면 max-width 로만 축소. */
@@ -145,7 +182,7 @@ def panel_label(text: str) -> str:
     return f"<div class='panel-label'>{text}</div>"
 
 
-def usage_donut(used, limit, empty: bool = False, size: int = 116) -> str:
+def usage_donut(used, limit, *, empty: bool = False, size: int = 116) -> str:
     """API 사용량 도넛(인라인 SVG, 차트 라이브러리 X).
 
     - 한도 있는 키: used/limit 비율을 전경 링 각도로. 임계 70%/90% 색 전환
