@@ -87,17 +87,27 @@ def css() -> str:
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
     div[data-testid="stTextInput"] input{{
     border:none !important; background:transparent !important; box-shadow:none !important; }}
+  /* 아래 칩: 흰 알약 아님 — 투명·작게·좌측 정렬로 바 안쪽에 flush */
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
     [data-testid="stPopover"] button{{
     background:transparent !important; border:none !important; color:{MUTE} !important;
-    box-shadow:none !important; border-radius:999px !important; padding:4px 6px !important;
-    font-size:15px !important; font-weight:600 !important; }}
+    box-shadow:none !important; border-radius:8px !important;
+    padding:2px 8px !important; font-size:12px !important; font-weight:600 !important;
+    justify-content:flex-start !important; text-align:left !important;
+    min-height:26px !important; }}
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
     [data-testid="stPopover"] button *{{ color:{MUTE} !important; }}
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
     [data-testid="stPopover"] button:hover{{ background:{BEIGE} !important; }}
+  /* 칩 줄 위아래 여백 축소(바 안쪽 테두리처럼 붙게) */
   div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
-    .stFormSubmitButton button{{ border-radius:999px !important; min-width:40px; }}
+    [data-testid="stHorizontalBlock"]{{ gap:4px !important; }}
+  /* 전송 ↑ — 원형 강조 */
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    .stFormSubmitButton button{{ border-radius:50% !important; width:40px; min-width:40px;
+    height:40px; padding:0 !important; }}
+  /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
+  [data-testid="InputInstructions"]{{ display:none !important; }}
   /* 페이로드·URL 등 코드/기술 용어 — D2Coding + 라운딩 배경 */
   code, kbd, pre, tt, div[data-testid="stCode"], div[data-testid="stCode"] * {{
     font-family:'D2Coding','D2Coding ligature',Consolas,'Courier New',monospace !important; }}

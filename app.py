@@ -490,9 +490,12 @@ def current_settings() -> dict:
 def handle_chat(text: str, history: list, images: list | None = None,
                 stop_check=None) -> str:
     if chat_agent.is_available():
-        return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS,
-                               settings=current_settings(), images=images,
-                               stop_check=stop_check)
+        try:
+            return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS,
+                                   settings=current_settings(), images=images,
+                                   stop_check=stop_check)
+        except Exception as e:                  # 어떤 경우에도 답이 뜨게(조용한 실패 금지)
+            return f"처리 중 오류: `{type(e).__name__}` — {e}"
     # 키가 없으면 예전 규칙 기반 명령으로 대체
     return handle_command(text) + (
         "\n\n_LLM 대화를 쓰려면 `.env` 에 `OPENROUTER_API_KEY` 를 넣고 재시작해._")
@@ -631,7 +634,7 @@ def render_composer():
     with st.container(border=True):
         # ── 설정 7요소를 '한 줄'로: 대상·항목·범위·Burp·고급·진단시작·중지 ──
         #    각 칩은 짧은 라벨(선택값 요약)만, 긴 선택지·설명은 팝오버 안으로.
-        ch = st.columns([1.1, 1.1, 1.1, 0.8, 0.8, 1.3, 0.7])
+        ch = st.columns([1.1, 1.1, 1.1, 0.8, 0.8, 1.4])
         cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
         _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
         with ch[0].popover(f"대상 · {_tshort}", use_container_width=True):
@@ -664,16 +667,19 @@ def render_composer():
                     _advanced_panel()
             with t2:
                 render_crawl()
-        if ch[5].button("진단 시작", use_container_width=True, type="primary",
-                        disabled=bool(ss.active_scan)):
-            _start_scan_from_compose()
-            st.rerun()
-        if ch[6].button("중지", use_container_width=True, disabled=not ss.active_scan,
-                        help="진행 중인 진단을 중지합니다"):
-            scan_store.request_stop(ss.active_scan)
-            ss.scan_queue = []
-            ss.current_action = "진단 중지 중…"
-            st.rerun()
+        # 진단 시작/중지를 상태형 '단일 버튼'으로 — active_scan 여부로 토글
+        if ss.active_scan:
+            if ch[5].button("⏸ 중지", use_container_width=True,
+                            help="진행 중인 진단 중지(협조적 — 브라우저를 닫아 다음 "
+                                 "가능 지점에서 멈춥니다. 즉시 강제종료는 아님)"):
+                scan_store.request_stop(ss.active_scan)
+                ss.scan_queue = []
+                ss.current_action = "진단 중지 중…"
+                st.rerun()
+        else:
+            if ch[5].button("▶ 진단 시작", use_container_width=True, type="primary"):
+                _start_scan_from_compose()
+                st.rerun()
 
         # ── 대화 기록(박스 안 스크롤 — 설정 위로 안 올라가게) ──
         if ss.messages:
@@ -714,20 +720,20 @@ def render_composer():
                                                  "(예: SI 진단해줘 / SI 결과 알려줘)")
                 sent = fc2.form_submit_button("↑", use_container_width=True,
                                               type="primary")
-            # 2줄: 아이콘+라벨 칩(＋첨부 · ◆모델 · 💳사용량 · ⚡강도). 폼 밖이라 즉시 반영.
-            cp = st.columns([1.1, 1.5, 1.2, 1.4, 6])
-            with cp[0].popover("＋ 첨부", use_container_width=True, help="파일 첨부"):
+            # 2줄: 아이콘+라벨 칩 — 투명·좌측 flush(흰 알약 아님). 폼 밖이라 즉시 반영.
+            cp = st.columns([1, 1.3, 1.1, 1.2, 6])
+            with cp[0].popover("＋ 첨부", use_container_width=False, help="파일 첨부"):
                 st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
                                  label_visibility="collapsed",
                                  help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-            with cp[1].popover(f"◆ {_mshort}", use_container_width=True,
+            with cp[1].popover(f"◆ {_mshort}", use_container_width=False,
                                help=f"모델 · {s.llm_model.split('/')[-1]}"):
                 with st.container(height=300):
                     _render_model_panel(s)
-            with cp[2].popover("💳 사용량", use_container_width=True):
+            with cp[2].popover("💳 사용량", use_container_width=False):
                 with st.container(height=260):
                     _render_usage(s)
-            with cp[3].popover(f"⚡ 강도·{ss.intensity}", use_container_width=True):
+            with cp[3].popover(f"⚡ 강도·{ss.intensity}", use_container_width=False):
                 lvls = ["낮음", "중간", "높음"]
                 v = st.segmented_control("강도", lvls, default=ss.intensity,
                                          label_visibility="collapsed")
@@ -1154,14 +1160,17 @@ def _run_chat_job(job_id: str, text: str, history: list, images) -> None:
     def _stop() -> bool:
         j = _chat_jobs.get(job_id)
         return bool(j and j.get("stop"))
+    reply = "(응답 없음)"
     try:
         reply = handle_chat(text, history, images=images, stop_check=_stop)
     except Exception as e:
         reply = f"오류: {type(e).__name__} — {e}"
-    j = _chat_jobs.get(job_id)
-    if j is not None:
-        j["reply"] = reply
-        j["status"] = "done"
+    finally:
+        # 성공이든 예외든 '반드시' 완료 표시 → 답 말풍선이 뜨게(조용한 실패 금지)
+        j = _chat_jobs.get(job_id)
+        if j is not None:
+            j["reply"] = reply or "(빈 응답)"
+            j["status"] = "done"
 
 
 def _submit_chat(text: str, files) -> None:
