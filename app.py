@@ -946,6 +946,28 @@ def _md_safe(text: str) -> str:
     return (text or "").replace("$", "\\$")
 
 
+def _disp_param(p: str) -> str:
+    """삽입위치 표시 정제 — 옛 기록의 가비지('http:' 같은 스킴 조각/URL 통째)도 깔끔하게.
+
+    빈 값·스킴 조각 → '미상'. URL 이면 쿼리키 → 그래도 없으면 '미상'. 평범한
+    파라미터명은 그대로. (새 스캔은 파서·검증이 실제 파라미터명을 채운다.)
+    """
+    s = (p or "").strip()
+    if not s or s == "미상":
+        return "미상"
+    low = s.lower().rstrip(":")
+    if low in ("http", "https"):
+        return "미상"
+    if s.lower().startswith(("http://", "https://")):
+        from urllib.parse import urlparse, parse_qs
+        q = parse_qs(urlparse(s).query)
+        if q:
+            return next(iter(q))
+        seg = [x for x in urlparse(s).path.split("/") if x]
+        return seg[-1] if seg else "미상"
+    return s
+
+
 def _clip(text: str, limit: int = 120) -> str:
     """표 셀용 정제: 끝의 JSON 찌꺼기('"}' 등)·공백 제거 후 긴 값은 '…'로 명확히 말줄임.
     (중간 뚝 잘림 방지 — 넘칠 때만 끝에 '…'. 전체 값은 상세/원문 증적에서 확인.)"""
@@ -1102,7 +1124,7 @@ def render_results_page():
                     st.dataframe(
                         [{"판정": f.get("verdict", ""),
                           "재현": _rep.get(f.get("reproduced"), "–"),
-                          "삽입 위치": (f.get("param") or "미상"),
+                          "삽입 위치": _disp_param(f.get("param")),
                           "유형": f.get("type", ""),
                           "페이로드": _clip(f.get("payload", ""), 90),
                           "결과": _clip(f.get("evidence", ""), 160),
@@ -1116,16 +1138,18 @@ def render_results_page():
                         st.caption(f"⚠ {val['note']}")
                 else:
                     # 구버전 기록·단일 발견 폴백: 요약의 삽입위치/페이로드만 표시
-                    param = (r.get("param") or "").strip()
+                    param = _disp_param(r.get("param"))
                     payload = (r.get("payload") or "").strip()
-                    if param:
+                    if param and param != "미상":
                         st.markdown(f"**삽입 위치** `{param}`")
                     if payload:
                         st.markdown("**사용한 페이로드**")
                         st.code(payload, language="text")
                 st.markdown("**근거(종합)**")
                 st.markdown(_plain_evidence(r["evidence"]))
-                st.markdown(f"**조치** {_md_safe(r['remediation'])}")
+                # 조치 표시 폴백 — 옛 기록의 '(조치 권고 없음)'·공란도 주통기 근거로 채운다.
+                _rem = agent_runner._remediation_for(code, r.get("remediation", ""))
+                st.markdown(f"**조치** {_md_safe(_rem)}")
 
                 # 원문 증적: 결정적 체크가 캡처한 '실제 요청/응답'(모델 자기보고 검증용)
                 wire = r.get("wire_evidence") or []
