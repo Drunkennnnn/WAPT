@@ -41,7 +41,7 @@ st.markdown(
     "footer{display:none;}"
     "[data-testid='stExpandSidebarButton']{"
     "display:inline-flex !important;visibility:visible !important;opacity:1 !important;}"
-    ".block-container{padding-top:1rem !important;}"
+    ".block-container{padding-top:3rem !important;}"
     "</style>", unsafe_allow_html=True)
 
 ITEMS = load_items()
@@ -559,8 +559,9 @@ def render_sidebar():
 def render_header():
     """상단 바: 제품명만. 설정·크롤·모델은 입력부 위 제어 박스(render_compose)로 통합."""
     st.markdown(
-        f"<div style='font-size:19px; font-weight:600; color:{theme.INK};'>"
-        f"WAPT Console</div>", unsafe_allow_html=True)
+        f"<div style='font-size:19px; font-weight:600; color:{theme.INK};"
+        f" line-height:1.5; padding:2px 0;'>WAPT Console</div>",
+        unsafe_allow_html=True)
     st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
                 f" margin:8px 0 16px;'>", unsafe_allow_html=True)
 
@@ -863,11 +864,13 @@ def _md_safe(text: str) -> str:
 # 단일 통합 정규식 1회 치환이라 겹쳐서 이중 백틱 되는 일이 없다.
 _CODE_RE = re.compile(
     r"(?P<http>\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+/[^\s,`]+"
-    r"(?:\s*\??[A-Za-z_][A-Za-z0-9_,=&/]*)?)"
+    r"(?:\s*\??[A-Za-z_][A-Za-z0-9_=&/]*)?)"
     r"|(?P<url>https?://[^\s'\"`)]+)"
     r"|(?P<payload><!--#.*?-->|<%.*?%>|<#[^>\n]*>|#(?:set|if|foreach|assign|include)"
     r"\([^)\n]*\)|\$\{[^}\n]*\}|\$!\{[^}\n]*\}|\{\{[^}\n]*\}\}|#\{[^}\n]*\}|"
     r"\$\([^)\n]*\)|\$\w+|'\s*or\s*'?\w+'?\s*=\s*'?\w+'?|'\w+'='\w+)"
+    r"|(?P<oscmd>[;|&]{1,2}\s*[a-z][A-Za-z0-9_-]*(?:\s+-{0,2}[A-Za-z0-9_]+)*|"
+    r"uname(?:\s+-[A-Za-z]+)?|sleep\s+\d+|cat\s+/[\w/.]+|whoami|/etc/passwd|win\.ini)"
     r"|(?P<path>/[\w\-./]*\.(?:do|jsp|php|html|aspx|json|xml))",
     re.I)
 
@@ -895,6 +898,9 @@ def _readable_evidence(text: str) -> str:
     # 붙어 있던 코드 토큰들이 만든 이중 백틱(``)을 지워 하나의 코드 스팬으로 합친다
     # (이걸 먼저 해야 아래 $ 이스케이프의 '코드 안/밖' 짝이 어긋나지 않는다)
     s = re.sub(r"`{2,}", "", s)
+    # 단순 구분용 콤마 제거 — 줄 끝(다음 ①② 앞)·코드 스팬 뒤의 콤마
+    s = re.sub(r",[ \t]*(?=\n|$)", "", s)
+    s = re.sub(r"(`)\s*,(\s)", r"\1\2", s)
     s = _esc_dollar_outside_code(s)
     return s.strip()
 
