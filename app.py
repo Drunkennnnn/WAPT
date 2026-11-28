@@ -62,10 +62,11 @@ def init_state():
     ss.setdefault("steps", [tuple(s) if isinstance(s, list) else s
                             for s in saved.get("steps", [])])
     ss.setdefault("burp_count", saved.get("burp_count", 0))
-    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, endpoint, param, payload, evidence, remediation}}
+    ss.setdefault("results", saved.get("results", {}))   # {code: {verdict, confidence, endpoint, param, payload, evidence, remediation}}
     ss.setdefault("current_action", saved.get("current_action", "대기 중"))
     ss.setdefault("last_error", None)       # 마지막 진단 오류(화면 표시용)
-    ss.setdefault("active_scan", None)      # 백그라운드로 도는 진단의 scan_id (라이브 뷰)
+    # 도는 스캔 id 를 복원 → 새로고침해도 진행 중 진단에 다시 붙어 결과가 유실되지 않음
+    ss.setdefault("active_scan", saved.get("active_scan"))
     ss.setdefault("model_list", None)       # OpenRouter 에서 불러온 모델 id 목록
     ss.setdefault("usage_info", None)       # OpenRouter 키 사용량·잔여 크레딧 조회 결과
     ss.setdefault("crawled_urls", [])        # 크롤러가 수집한 점검 대상 URL
@@ -343,6 +344,7 @@ def tool_explain_result(code: str) -> dict:
                 "note": "아직 점검되지 않음 — '진단 설정' 패널에서 먼저 점검 필요"}
     return {"scanned": True, "demo": agent_runner.DEMO, "code": c,
             "name": CODES[c]["name"], "verdict": r["verdict"],
+            "confidence": r.get("confidence", ""),
             "endpoint": r["endpoint"], "param": r.get("param", ""),
             "payload": r.get("payload", ""), "evidence": r["evidence"],
             "remediation": r["remediation"]}
@@ -355,6 +357,7 @@ def tool_run_task(task: str) -> dict:
     sid = uuid.uuid4().hex
     scan_store.new_run(sid, "작업", ss.host)
     ss.active_scan = sid
+    state_store.save(ss)   # 진행 중 id 저장 → 새로고침해도 이 작업에 다시 붙음
     threading.Thread(
         target=agent_runner.run_scan_live,
         args=(sid, ss.host, "", ss.max_rounds,
@@ -557,6 +560,7 @@ def render_control():
             sid = uuid.uuid4().hex
             scan_store.new_run(sid, ss.selected, ss.host)
             ss.active_scan = sid
+            state_store.save(ss)   # 진행 중 id 저장 → 새로고침해도 이 진단에 다시 붙음
             threading.Thread(
                 target=agent_runner.run_scan_live,
                 args=(sid, ss.host, ss.selected, ss.max_rounds, scan_options()),
@@ -663,8 +667,8 @@ def render_live():
 _VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
 
 # 결과 내보내기 컬럼 순서(JSON rows·CSV 공용)
-_EXPORT_FIELDS = ("code", "name", "verdict", "endpoint", "param", "payload",
-                  "evidence", "remediation")
+_EXPORT_FIELDS = ("code", "name", "verdict", "confidence", "endpoint", "param",
+                  "payload", "evidence", "remediation")
 
 
 def _result_rows() -> list[dict]:
@@ -677,6 +681,7 @@ def _result_rows() -> list[dict]:
             "code": code,
             "name": name_of.get(code, code),
             "verdict": r.get("verdict", ""),
+            "confidence": r.get("confidence", ""),
             "endpoint": r.get("endpoint", ""),
             "param": r.get("param", ""),
             "payload": r.get("payload", ""),
@@ -763,8 +768,13 @@ def render_results_page():
             code = it["code"]
             r = ss.results[code]
             icon = _VERDICT_ICON.get(r["verdict"], "⚪")
-            with st.expander(f"{icon} {code} · {it['name']} — {r['verdict']}",
-                             expanded=(r["verdict"] == "취약")):
+            conf = (r.get("confidence") or "").strip()
+            title = f"{icon} {code} · {it['name']} — {r['verdict']}"
+            if conf:
+                title += f"  (신뢰도 {conf})"
+            with st.expander(title, expanded=(r["verdict"] == "취약")):
+                if conf:
+                    st.markdown(f"**신뢰도** {conf}")
                 st.markdown(f"**엔드포인트** `{r['endpoint']}`")
                 # 삽입위치·페이로드는 공격을 수행한 항목에만 있음(구버전 기록엔 없을 수 있어 get)
                 param = (r.get("param") or "").strip()
