@@ -79,6 +79,25 @@ def css() -> str:
   /* 테두리 컨테이너를 베이지 패널로 */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
     background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
+  /* 채팅 입력 — 아이콘 + 입력줄 + 전송을 '하나의 둥근 바'로 보이게.
+     (입력 바는 제어 박스와 '분리된 별도 컨테이너'라 :has 가 이것만 잡는다) */
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar){{
+    border-radius:26px !important; background:{CARD} !important;
+    padding:2px 10px !important; box-shadow:0 1px 4px rgba(61,43,31,.08); }}
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    div[data-testid="stTextInput"] input{{
+    border:none !important; background:transparent !important; box-shadow:none !important; }}
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    [data-testid="stPopover"] button{{
+    background:transparent !important; border:none !important; color:{MUTE} !important;
+    box-shadow:none !important; border-radius:999px !important; padding:4px 6px !important;
+    font-size:15px !important; font-weight:600 !important; }}
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    [data-testid="stPopover"] button *{{ color:{MUTE} !important; }}
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    [data-testid="stPopover"] button:hover{{ background:{BEIGE} !important; }}
+  div[data-testid="stVerticalBlockBorderWrapper"]:has(.wapt-inputbar)
+    .stFormSubmitButton button{{ border-radius:999px !important; min-width:40px; }}
   /* 페이로드·URL 등 코드/기술 용어 — D2Coding + 라운딩 배경 */
   code, kbd, pre, tt, div[data-testid="stCode"], div[data-testid="stCode"] * {{
     font-family:'D2Coding','D2Coding ligature',Consolas,'Courier New',monospace !important; }}
