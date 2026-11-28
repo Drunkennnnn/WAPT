@@ -268,6 +268,7 @@ def _demo_outcome(target: str, code: str) -> dict:
     vulnerable = code.upper() == "SI"
     result = {
         "verdict": "취약" if vulnerable else "양호",
+        "confidence": "높음" if vulnerable else "중간",
         "endpoint": f"http://{target}/ (데모)",
         "param": "MEMBER_ID (로그인 폼)" if vulnerable else "",
         "payload": "admin' OR '1'='1" if vulnerable else "",
@@ -471,6 +472,125 @@ _EVIDENCE_RULE = (
 )
 
 
+# ── [Strix 모방] 독립 검증 · 신뢰도 · 변경 기록 ─────────────────────────
+# Strix 의 핵심 오탐 억제 장치를 프롬프트로 이식: ①발견과 '별개'로 재현 ②반증 시도
+# ③확신도 명시 ④스캔이 바꾼 데이터 기록(test-object registry).
+_VALIDATION_RULE = (
+    "【검증(필수)】 '취약'으로 올리기 전에, 취약을 만든 결정적 페이로드를 '한 번 더 독립적으로' "
+    "재현하라 — 정상 입력(baseline) 요청과 공격 요청을 '나란히' 보내 응답 차이(에러·지연·추출값· "
+    "상태코드)가 '재현 가능하게' 나타나는지 확인한다. 한 번만 성공하고 재현이 안 되거나, 관측 증거 "
+    "없이 추정만 있으면 '취약'이 아니라 '추가확인'으로 분류하라. 실제로 공격 요청과 비교 요청을 "
+    "보낸 뒤에만 판단한다(안 보냈으면 판단 금지)."
+)
+_CONFIDENCE_RULE = (
+    "【반증·신뢰도】 판단 전에 '이게 오탐일 가능성'을 한 번 따져보고(반증 시도), 그걸 배제한 근거를 "
+    "근거란에 함께 적어라. 그리고 신뢰도를 명시한다: 높음=동작하는 재현/추출 증거 있음, "
+    "중간=정황은 강하나 재현 불완전, 낮음=정적 추정만. 재현·추출 증거 없이 '높음'을 쓰지 마라."
+)
+_CHANGE_LOG_RULE = (
+    "【변경 기록·안전】 진단 중 '생성하거나 바꾼' 데이터(가입한 계정, 올린 파일, 수정한 글·설정·주문 등)는 "
+    "무엇을 어디에 어떻게 바꿨는지 전부 근거에 기록하라. 되돌릴 수 있으면 즉시 원래 값으로 원복한다. "
+    "되돌릴 수 없거나 타인 데이터를 건드릴 변경(관리자/타 사용자 비밀번호 변경, 데이터 삭제 등)은 "
+    "실행하지 말고 '그 요청이 수락되는지'까지만(가능하면 네 소유 테스트 계정에서) 확인하라."
+)
+
+
+# ── [항목별 공격 심화] 각 주통기 항목에서 '어디까지' 시도할지 구체 지시 ──
+# 결정적 체크(checks/items.py)의 얕은 커버리지를 넘어, 취약점 진단 수준의 깊이를 강제한다.
+# 모두 _NONDESTRUCTIVE_RULE(파괴 금지, 읽기전용 추출 허용) 안에서 수행한다.
+_ITEM_TACTICS = {
+    "SI": (
+        "SQL 인젝션 — 아래를 '순서대로' 모두 시도하라(하나 걸려도 유형 구분 위해 기록):\n"
+        "  1) 에러 기반: ', \", '), 작은따옴표 홀짝으로 DB 오류(ORA-/SQL syntax/ODBC 등) 유발.\n"
+        "  2) UNION 기반: ORDER BY n / UNION SELECT NULL,.. 로 컬럼 수를 맞춘 뒤, "
+        "version()·user()·DB명·테이블/계정을 SELECT 로 '실제 추출'(읽기전용).\n"
+        "  3) Boolean 블라인드: AND 1=1 vs AND 1=2 응답 차이로 참/거짓 추론.\n"
+        "  4) 시간 기반(블라인드): DB별 문법을 모두 시도 — MySQL SLEEP(5), MSSQL WAITFOR DELAY, "
+        "Oracle dbms_pipe.receive_message/DECODE, PostgreSQL pg_sleep(5).\n"
+        "입증: DB 버전·현재 계정·테이블/컬럼·MEMBER 계정(ID/PW) 등을 실제 값으로 뽑아 근거에 적어라. "
+        "데이터 변경·삭제는 금지(SELECT 조회만)."
+    ),
+    "XS": (
+        "XSS — 세 유형을 모두 구분해 시도하라:\n"
+        "  1) 반사형: 입력이 HTML 본문/태그속성/JS문자열/URL 등 '어느 맥락'으로 들어가는지 보고 "
+        "맥락별 탈출 페이로드로 스크립트 실행을 유도(고유 토큰으로 실행 확인, 파괴적 동작 금지).\n"
+        "  2) 저장형: 게시글·댓글·프로필 등에 페이로드를 저장한 뒤 '다른 페이지/다시 로드'에서 "
+        "실행되는지 확인(저장형이면 영향 큼).\n"
+        "  3) DOM 기반: location.hash·search·postMessage 등이 innerHTML/document.write/eval 싱크로 "
+        "흐르는지 소스를 보고 확인.\n"
+        "입증: 어떤 맥락/유형에서 토큰이 실행됐는지, 쿠키 접근(document.cookie) 가능성까지 기록."
+    ),
+    "CI": (
+        "코드/명령/템플릿 인젝션 — '환경에 맞게' 시도하라:\n"
+        "  1) 먼저 스택 핑거프린트: 에러·헤더·확장자로 언어/프레임워크 추정(JSP/Spring, PHP, Node 등).\n"
+        "  2) 템플릿(SSTI): 추정 엔진에 맞춰 ${7*7}(EL/Freemarker), {{7*7}}(Jinja/Twig), "
+        "#{7*7}(Spring), <%= 7*7 %>(ERB/JSP) 중 적합한 것을 시도해 7*7→49 평가 확인.\n"
+        "  3) OS 명령: ;id |id `id` $(id) (Windows 는 & dir) 로 명령 실행 흔적(uid=/gid=/디렉터리) 확인. "
+        "blind 면 시간지연/OOB 로.\n"
+        "입증은 읽기전용(파일·환경변수·id 조회)까지만. 임의 파일 생성·삭제·웹쉘 업로드 금지."
+    ),
+    "CF": (
+        "CSRF — '실제로 위조 요청을 보내' 토큰 검증 여부를 입증하라:\n"
+        "  1) 상태변경 기능(프로필/정보 수정, 설정 변경, 주문, 비밀번호 변경 등)의 요청을 캡처.\n"
+        "  2) CSRF 토큰 필드/헤더를 '제거하거나 틀리게' 바꾼 cross-site 요청을 실제로 전송해 "
+        "서버가 수락(200·상태변경 반영)하는지 확인.\n"
+        "  ★안전: 반드시 '네 소유 테스트 계정'에서, '되돌릴 수 있는 변경'(예: 프로필 닉네임/주소 한 필드)"
+        "으로만 입증하고 '즉시 원복'한다. 바꾼 값·원복 여부를 근거에 기록(변경 기록 규칙). "
+        "관리자/타 사용자 비밀번호 변경, 삭제 등 되돌리기 어려운 변경은 실행하지 말고 "
+        "'토큰 없이도 요청이 수락되는 구조인지'까지만 확인하라.\n"
+        "입증: 토큰 없이 상태변경이 반영됐는지, Referer/Origin·SameSite 로 막히는지."
+    ),
+    "FD": (
+        "경로 조작/파일 다운로드 — 다운로드·파일 파라미터에서 임의 파일 읽기를 시도하라:\n"
+        "  변형 다수: ../ 반복, 인코딩(%2e%2e%2f, 이중인코딩), ....// 우회, 절대경로(/etc/passwd, "
+        "C:\\windows\\win.ini), WEB-INF/web.xml, 널바이트(%00), php://filter 래퍼(소스 유출).\n"
+        "입증: /etc/passwd·win.ini·web.xml·소스가 실제로 읽혔는지 응답 원문 일부를 근거에. "
+        "읽기만 하고 덮어쓰기/삭제는 금지."
+    ),
+    "IS": (
+        "세션 관리 — 로그인 계정으로 아래를 확인하라:\n"
+        "  1) 세션ID 엔트로피·예측 가능성(길이·패턴·증가형 여부).\n"
+        "  2) 세션 고정: 로그인 '전' 세션ID 와 '후' 세션ID 가 '재발급'되는지 비교(같으면 고정 취약).\n"
+        "  3) 로그아웃 후 기존 세션 쿠키가 무효화되는지, 동시 다중 세션 허용 여부.\n"
+        "입증: 전/후 세션ID 실제 값과 변화 여부를 근거에."
+    ),
+    "CC": (
+        "쿠키 변조 — 세션/인증 쿠키의 보안속성(HttpOnly/Secure/SameSite)과 '변조 내성'을 보라:\n"
+        "  값을 바꿔(권한 플래그·사용자 식별자 추정 변경) 다른 권한/사용자로 인식되는지 비파괴로 확인. "
+        "서명/암호화 없이 평문 식별자면 위험. 타인 계정 탈취 시도·데이터 변경은 금지."
+    ),
+    "WM": (
+        "불필요한 메소드 — OPTIONS 의 Allow, TRACE(XST 반사), PUT/DELETE/PATCH 허용 여부를 확인하라. "
+        "PUT 로 실제 파일 업로드 같은 파괴적 행위는 하지 말고 '허용/거부(상태코드)'까지만 확인."
+    ),
+    "AE": (
+        "관리자/관리 페이지 노출 — 흔한 관리 경로·추정 경로 순회, 외부에서 접근·인증우회 가능한지, "
+        "기본 계정/디렉터리 리스팅 여부. 비밀번호 무작위 대입 같은 파괴/소음 행위는 하지 마라."
+    ),
+    "EP": (
+        "에러 처리 — 비정상 입력·존재하지 않는 경로·타입 불일치(문자→숫자칸 등)로 오류를 유발해 "
+        "스택트레이스·쿼리문·내부경로·버전 등 상세 정보가 노출되는지 확인."
+    ),
+    "IL": (
+        "정보 누출 — 민감 파일(.git/.env/web.xml/백업 .bak·.old·~), 소스 노출, HTML 주석 속 키/계정, "
+        "내부 IP, 서버/프레임워크 버전 배너, 에러 상세를 폭넓게 확인."
+    ),
+    "DI": (
+        "디렉터리 인덱싱 — 알려진/추정 디렉터리(/upload, /files, /backup, /images 등)를 순회해 "
+        "자동 인덱싱으로 파일 목록이 노출되는지 확인."
+    ),
+    "SN": (
+        "데이터 평문 전송 — 로그인·개인정보 등 민감 폼의 전송 구간이 HTTP 평문인지, HTTPS 강제/HSTS 여부, "
+        "민감 쿠키 Secure 속성을 확인."
+    ),
+}
+
+
+def _tactics_rule(code: str) -> str | None:
+    """항목 코드에 맞는 '공격 심화' 지시를 돌려준다(없으면 None)."""
+    return _ITEM_TACTICS.get((code or "").upper())
+
+
 def _crawl_rule(options: dict) -> str | None:
     """크롤러가 수집한 URL 이 있으면 '이 페이지들을 우선 점검'하라는 지시를 만든다."""
     urls = options.get("crawled_urls") or []
@@ -561,6 +681,10 @@ def _build_task(target: str, code: str, options: dict) -> str:
         rules.append(crawl)
     if item:
         rules.append(_item_briefing(item))
+    # 항목별 '공격 심화' 지시 — 이 항목에서 어디까지 시도할지 구체화(취약점 진단 수준)
+    tactics = _tactics_rule(code)
+    if tactics:
+        rules.append("[공격 심화 지침]\n" + tactics)
 
     # 순회 범위
     if options.get("scope_mode") == "특정 구역 집중" and options.get("scope_focus", "").strip():
@@ -578,6 +702,9 @@ def _build_task(target: str, code: str, options: dict) -> str:
         _BROWSER_FIRST,
         _PERSIST_RULE,
         _NONDESTRUCTIVE_RULE,
+        _CHANGE_LOG_RULE,
+        _VALIDATION_RULE,
+        _CONFIDENCE_RULE,
         _EVIDENCE_RULE,
         "진행하며 무엇을 보고 무엇을 시도했는지 관찰 근거를 남겨라.",
         "발견한 모든 입력포인트(URL·파라미터)를 하나도 빠짐없이 실제로 점검(페이로드 주입 → "
@@ -589,13 +716,13 @@ def _build_task(target: str, code: str, options: dict) -> str:
         "근거·조치 등 모든 설명 문장은 반드시 한국어로 작성한다. "
         "SQL·XSS 같은 고유 용어나 payload 는 원문 그대로 둬도 되지만, 설명은 한국어로 쓴다.",
         "마지막에 반드시 아래 형식으로 결론을 한 줄로 명시한다(각 필드는 ' / ' 로 구분):",
-        "  판단: <양호|취약|추가확인> / 엔드포인트: <URL> / 삽입위치: <취약을 확인한 "
-        "입력 지점 — 파라미터명·입력칸·헤더 등, 없으면 -> / 페이로드: <실제로 주입한 "
-        "payload 원문, 없으면 -> / 근거: <criteria 대조 근거와 관측된 결과> "
-        "/ 조치: <remediation 권고>",
+        "  판단: <양호|취약|추가확인> / 신뢰도: <높음|중간|낮음> / 엔드포인트: <URL> / "
+        "삽입위치: <취약을 확인한 입력 지점 — 파라미터명·입력칸·헤더 등, 없으면 -> / "
+        "페이로드: <실제로 주입한 payload 원문, 없으면 -> / 근거: <criteria 대조 근거 + "
+        "재현/반증 결과> / 조치: <remediation 권고>",
         "삽입위치·페이로드 는 공격을 수행한 항목이면 반드시 실제 값으로 채운다("
         "주입하지 않은 관찰형 항목만 '-'). 페이로드에 ' / ' 를 쓰지 말고, 여러 개면 가장 "
-        "결정적인 하나만 적는다.",
+        "결정적인 하나만 적는다. 신뢰도는 재현/추출 증거가 있을 때만 '높음'.",
     ]
     return "\n".join(rules)
 
@@ -667,11 +794,12 @@ def _history_to_outcome(history, target: str, code: str, max_rounds: int = 0) ->
         "action": f"{code} 점검 완료" + (" (오류 있음)" if errors else ""),
         "result": {
             "verdict": _parse_verdict(final_text),
-            "endpoint": _parse_field(final_text, "엔드포인트") or f"http://{target}/",
-            "param": _clean_dash(_parse_field(final_text, "삽입위치")),
-            "payload": _clean_dash(_parse_field(final_text, "페이로드")),
-            "evidence": _parse_field(final_text, "근거") or final_text or "(근거 없음)",
-            "remediation": _parse_field(final_text, "조치") or "(조치 권고 없음)",
+            "confidence": _parse_confidence(final_text),
+            "endpoint": _strip_tail(_parse_field(final_text, "엔드포인트")) or f"http://{target}/",
+            "param": _clean_dash(_strip_tail(_parse_field(final_text, "삽입위치"))),
+            "payload": _clean_dash(_strip_json_closer(_parse_field(final_text, "페이로드"))),
+            "evidence": _strip_tail(_parse_field(final_text, "근거")) or final_text or "(근거 없음)",
+            "remediation": _strip_tail(_parse_field(final_text, "조치")) or "(조치 권고 없음)",
         },
     }
 
@@ -696,6 +824,12 @@ def _parse_verdict(text: str) -> str:
     return "추가확인"
 
 
+def _parse_confidence(text: str) -> str:
+    """결론에서 신뢰도(높음/중간/낮음)를 뽑는다. 없으면 빈 문자열."""
+    m = re.search(r"신뢰도\s*[:：]\s*(높음|중간|낮음)", text or "")
+    return m.group(1) if m else ""
+
+
 def _parse_field(text: str, label: str) -> str:
     m = re.search(rf"{label}\s*[:：]\s*(.+?)(?:\s*/\s*\w+\s*[:：]|$)", text or "")
     return m.group(1).strip() if m else ""
@@ -705,3 +839,27 @@ def _clean_dash(v: str) -> str:
     """모델이 '해당 없음'으로 적은 '-' / '없음' 등을 빈 문자열로 정규화한다."""
     s = (v or "").strip()
     return "" if s in ("-", "--", "없음", "n/a", "N/A", "해당없음", "해당 없음") else s
+
+
+def _strip_tail(s: str) -> str:
+    """프로즈 필드 끝에 붙은 JSON 찌꺼기(닫는 따옴표/중괄호 등)를 제거한다.
+
+    모델이 결론 한 줄을 통째로 JSON 문자열로 감싸 뱉으면, 마지막 필드(조치)에
+    '...적용"}' 처럼 닫는 기호가 섞여 들어온다. 프로즈용 필드에만 쓴다(payload 제외).
+    """
+    return (s or "").strip().rstrip(" \t\r\n\"'}]")
+
+
+def _strip_json_closer(s: str) -> str:
+    """payload 용: 끝의 '"}' 같은 JSON 종결부만 떼고 payload 원문은 보존한다.
+
+    ({{7*7}} 같은 payload 를 상하게 하는 일반 rstrip 은 쓰지 않는다.)
+    """
+    s = (s or "").strip()
+    for closer in ('"}', "'}", '"]', "']"):
+        if s.endswith(closer):
+            s = s[: -len(closer)].strip()
+    # 양끝이 같은 따옴표로 감싸졌으면 한 겹만 벗긴다
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
+        s = s[1:-1]
+    return s.strip()
