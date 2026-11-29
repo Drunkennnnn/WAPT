@@ -10,6 +10,7 @@ import base64
 import csv
 import io
 import json
+import os
 import re
 import threading
 import time
@@ -28,6 +29,7 @@ import file_store
 import config
 import model_config
 import crawler
+import report_fill
 from jutonggi import load_items
 
 st.set_page_config(page_title="WAPT Console", layout="wide")
@@ -474,9 +476,63 @@ def tool_run_task(task: str) -> dict:
     return {"started": True, "task": task, "note": "라이브 뷰에서 진행 화면 확인"}
 
 
+def _session_results_data() -> dict:
+    """이번 세션의 진단 결과를 report_fill 이 쓰는 {target,env,results[...]} 형태로."""
+    return {"target": ss.host, "env": ss.env, "results": _result_rows()}
+
+
+def _pick_upload(exts: tuple[str, ...], hint: str | None, prefer: list[str]) -> str | None:
+    """prefer(이번 턴 첨부) → 전체 uploads 최신순에서 확장자(+이름 힌트) 맞는 파일 경로를 고른다."""
+    pools = [prefer or [], file_store.uploads_paths()]
+    for pool in pools:
+        if hint:
+            for p in pool:
+                b = os.path.basename(p).lower()
+                if b.endswith(exts) and hint.lower() in b:
+                    return p
+        for p in pool:
+            if os.path.basename(p).lower().endswith(exts):
+                return p
+    return None
+
+
+def tool_fill_report(results_file: str | None = None,
+                     template_file: str | None = None) -> dict:
+    """첨부된 빈 워드 양식(.docx)을 결과(json/csv 또는 세션 결과)로 채워 생성 파일로 저장."""
+    prefer = list(ss.get("last_upload_paths") or [])
+    tpl = _pick_upload((".docx",), template_file, prefer)
+    if not tpl:
+        return {"error": "채울 워드 양식(.docx)이 첨부되지 않았습니다. 빈 양식 문서를 첨부해 주세요."}
+    res = _pick_upload((".json", ".csv"), results_file, prefer)
+    try:
+        if res:
+            data = report_fill.load_results(res)
+            src = os.path.basename(res)
+        elif ss.results:
+            data = _session_results_data()
+            src = "이번 세션 진단 결과"
+        else:
+            return {"error": "결과 데이터가 없습니다. 결과 json/csv 를 첨부하거나 먼저 진단하세요."}
+        items = report_fill.detail_items(data)
+        if not items:
+            return {"error": "취약/추가확인 항목이 없어 채울 내용이 없습니다.", "source": src}
+        out = file_store.export_path("보고서_" + os.path.basename(tpl))
+        info = report_fill.build_report(tpl, data, out)
+    except Exception as e:
+        return {"error": f"보고서 생성 실패: {type(e).__name__} — {e}"}
+    return {"ok": True, "source": src, "template": os.path.basename(tpl),
+            "saved": os.path.basename(out), "target": info.get("target"),
+            "env": info.get("env"), "filled_items": info.get("items"),
+            "summary_filled": info.get("summary_filled"),
+            "detail_filled": info.get("detail_filled"),
+            "note": "'파일 관리 → 생성 파일'에서 내려받을 수 있습니다. "
+                    "상세결과는 실제 취약·추가확인 항목 기준으로 채웠습니다."}
+
+
 CHAT_HANDLERS = {
     "start_scan": tool_start_scan,     # 항목 진단 시작(백그라운드·대기열)
     "run_task": tool_run_task,         # 자유 지시(프롬프트 기반 진단)
+    "fill_report": tool_fill_report,   # 빈 워드 양식 → 결과로 채움
     "explain_result": tool_explain_result,
     "select_item": tool_select_item,
     "get_status": status_summary,
@@ -492,12 +548,12 @@ def current_settings() -> dict:
 
 
 def handle_chat(text: str, history: list, images: list | None = None,
-                stop_check=None) -> str:
+                stop_check=None, attachments: list | None = None) -> str:
     if chat_agent.is_available():
         try:
             return chat_agent.chat(text, history, ITEMS, CHAT_HANDLERS,
                                    settings=current_settings(), images=images,
-                                   stop_check=stop_check)
+                                   stop_check=stop_check, attachments=attachments)
         except Exception as e:                  # 어떤 경우에도 답이 뜨게(조용한 실패 금지)
             return f"처리 중 오류: `{type(e).__name__}` — {e}"
     # 키가 없으면 예전 규칙 기반 명령으로 대체
@@ -1273,7 +1329,16 @@ def render_chat_history():
                     st.markdown(m["content"])
 
 
-def _run_chat_job(job_id: str, text: str, history: list, images) -> None:
+def _attach_kind(name: str) -> str:
+    low = name.lower()
+    if low.endswith((".json", ".csv")):
+        return "results"
+    if low.endswith(".docx"):
+        return "template"
+    return "file"
+
+
+def _run_chat_job(job_id: str, text: str, history: list, images, attachments=None) -> None:
     """백그라운드 스레드에서 채팅을 처리한다(ScriptRunContext 부착으로 ss 접근 가능).
 
     결과는 _chat_jobs[job_id] 에 담고, 메인 스레드(sync_chat)가 대화에 반영한다.
@@ -1283,7 +1348,8 @@ def _run_chat_job(job_id: str, text: str, history: list, images) -> None:
         return bool(j and j.get("stop"))
     reply = "(응답 없음)"
     try:
-        reply = handle_chat(text, history, images=images, stop_check=_stop)
+        reply = handle_chat(text, history, images=images, stop_check=_stop,
+                            attachments=attachments)
     except Exception as e:
         reply = f"오류: {type(e).__name__} — {e}"
     finally:
@@ -1299,20 +1365,22 @@ def _submit_chat(text: str, files) -> None:
     if ss.get("chat_active"):
         return                                        # 이미 처리 중이면 무시
     text = text or ""
-    images, saved = [], []
+    images, saved, attachments, paths = [], [], [], []
     for f in files or []:
         name = getattr(f, "name", "file")
         data = f.getvalue()
         try:
-            file_store.save("uploads", name, data)
+            paths.append(file_store.save("uploads", name, data))   # 저장 경로 보관(도구가 읽음)
         except Exception:
             pass
         saved.append(name)
+        attachments.append({"name": name, "kind": _attach_kind(name)})
         if name.lower().endswith(_IMG_EXT):
             mime = getattr(f, "type", "") or "image/png"
             images.append(f"data:{mime};base64,{base64.b64encode(data).decode()}")
     if not (text.strip() or saved):
         return
+    ss.last_upload_paths = paths          # 이번 턴 첨부 경로 → fill_report 등 도구가 사용
     history = list(ss.messages)
     note = f"  _[첨부 {len(saved)}개: {', '.join(saved)}]_" if saved else ""
     ss.messages.append({"role": "user", "content": (text or "(첨부만)") + note})
@@ -1321,7 +1389,8 @@ def _submit_chat(text: str, files) -> None:
     _chat_jobs[job_id] = {"status": "running", "reply": None, "stop": False}
     ss.chat_active = job_id
     t = threading.Thread(target=_run_chat_job,
-                         args=(job_id, text, history, images or None), daemon=True)
+                         args=(job_id, text, history, images or None,
+                               attachments or None), daemon=True)
     add_script_run_ctx(t, get_script_run_ctx())
     t.start()
 

@@ -77,6 +77,27 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "fill_report",
+            "description": "첨부된 '빈 워드 보고서 양식(.docx)'을 진단 결과로 채워 '생성 파일'로 저장한다. "
+                           "사용자가 결과 json/csv 와 워드 양식을 첨부하고 '보고서 빈 양식을 채워줘', "
+                           "'결과로 보고서 작성해줘' 처럼 요청하면 이 도구를 쓴다. 결과 파일(json/csv)이 "
+                           "함께 첨부돼 있으면 그걸 쓰고, 없으면 이번 세션의 진단 결과를 쓴다. "
+                           "요약표와 상세결과(문제점·관련 URL·해결방안)를 '실제 취약/추가확인 항목' 기준으로 "
+                           "채운다. 내용을 지어내지 않고 결과 데이터를 그대로 넣는다.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "results_file": {"type": "string",
+                                     "description": "결과 파일 이름 일부(여러 개 첨부 시 지정). 생략하면 최근 첨부 자동."},
+                    "template_file": {"type": "string",
+                                      "description": "워드 양식 파일 이름 일부. 생략하면 최근 첨부 .docx 자동."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "explain_result",
             "description": "특정 주통기 항목의 저장된 진단 결과(판단·엔드포인트·근거·조치)를 "
                            "가져온다. 사용자가 '○○ 결과 알려줘/자세히/근거 요약해줘' 처럼 결과를 "
@@ -183,7 +204,8 @@ def chat(user_text: str,
          handlers: dict[str, Callable[..., dict]],
          settings: dict | None = None,
          images: list[str] | None = None,
-         stop_check: Callable[[], bool] | None = None) -> str:
+         stop_check: Callable[[], bool] | None = None,
+         attachments: list[dict] | None = None) -> str:
     """사용자 입력 한 건을 처리하고 어시스턴트 답변(문자열)을 돌려준다.
 
     stop_check : 라운드마다 호출해 True 면 즉시 중단('(중지됨)' 반환).
@@ -193,19 +215,29 @@ def chat(user_text: str,
                 "get_status": fn(), "set_target": fn(host=None, env=None)}
     settings : 현재 콘솔 설정(host/intensity/scope_mode/scope_focus/selected) — 프롬프트에 주입
     images   : data URL(data:image/...;base64,...) 목록 — 이번 턴에만 첨부(비전 모델 필요)
+    attachments : 이번 턴 비이미지 첨부 메타 [{"name":...,"kind":"results"|"template"|"file"}].
+                  내용은 LLM 에 넣지 않고 '무엇이 첨부됐는지'만 알려 도구(fill_report) 호출을 돕는다.
     """
     s = get_settings()
     client = OpenAI(api_key=s.openrouter_api_key, base_url=s.openrouter_base_url)
+
+    manifest = ""
+    if attachments:
+        lines = "\n".join(f"  - {a['name']} ({a.get('kind','file')})" for a in attachments)
+        manifest = ("\n\n[이번 턴 첨부 파일 — 내용은 네게 직접 주어지지 않는다. "
+                    "결과(results)·워드양식(template)이 함께 있으면 fill_report 도구로 처리하라]\n"
+                    f"{lines}")
+    user_block = (user_text or "(첨부만)") + manifest
 
     messages = [{"role": "system", "content": _system_prompt(items, settings)}]
     messages += [{"role": m["role"], "content": m["content"]}
                  for m in history[-HISTORY_TURNS:]]
     if images:
-        content = [{"type": "text", "text": user_text or "(이미지 첨부)"}]
+        content = [{"type": "text", "text": user_block}]
         content += [{"type": "image_url", "image_url": {"url": u}} for u in images]
         messages.append({"role": "user", "content": content})
     else:
-        messages.append({"role": "user", "content": user_text})
+        messages.append({"role": "user", "content": user_block})
 
     try:
         for _ in range(MAX_TOOL_ROUNDS):
@@ -213,6 +245,7 @@ def chat(user_text: str,
                 return "(중지됨)"
             resp = client.chat.completions.create(
                 model=s.llm_model, messages=messages, tools=TOOLS, temperature=0.3,
+                timeout=90,           # 응답 지연 시 '답변 생성 중'에 영원히 멈추지 않게
             )
             msg = resp.choices[0].message
             if not msg.tool_calls:
