@@ -100,3 +100,21 @@ def human_size(n: float) -> str:
             return f"{int(n)} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024
     return f"{n:.1f} GB"
+
+
+def export_path(name: str) -> str:
+    """exports/ 에 '시각_이름'으로 충돌 없는 저장 경로를 만들어 돌려준다(쓰기 전용 예약)."""
+    d = _ensure("exports")
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    path = os.path.join(d, f"{stamp}_{_safe_name(name)}")
+    root, ext = os.path.splitext(path)
+    i = 1
+    while os.path.exists(path):
+        path = f"{root}_{i}{ext}"
+        i += 1
+    return path
+
+
+def uploads_paths() -> list[str]:
+    """uploads/ 파일 경로를 최신순으로 돌려준다(첨부 자동 탐색용)."""
+    return [f["path"] for f in list_files("uploads")]
