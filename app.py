@@ -915,15 +915,15 @@ def _render_browser():
         components.html(html, height=_LIVE_H, scrolling=False)
     elif ss.live_shot:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:3px solid {theme.PANEL_BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; border:4px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:#000; overflow:hidden; display:flex;"
             f" align-items:center; justify-content:center;'>"
             f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
             f" object-fit:contain;'/></div>", unsafe_allow_html=True)
     else:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:3px solid {theme.PANEL_BORDER};"
-            f" border-radius:10px; background:{theme.CREAM}; overflow:hidden; display:flex;"
+            f"<div style='width:100%; aspect-ratio:16/9; border:4px solid {theme.PANEL_BORDER};"
+            f" border-radius:10px; background:{theme.PANEL_BG}; overflow:hidden; display:flex;"
             f" flex-direction:column; align-items:center; justify-content:center;"
             f" gap:6px; color:{theme.MUTE};'>"
             f"<div style='font-size:12px;'>브라우저 대기 중</div></div>",
@@ -1563,9 +1563,6 @@ def render_results_page():
 
 def render_files_page():
     """파일 관리 — 첨부(uploads)·생성(exports) 파일 목록/미리보기/다운로드/삭제."""
-    st.markdown(theme.panel_label("파일"), unsafe_allow_html=True)
-    tab_up, tab_ex = st.tabs(["첨부 파일", "생성 파일"])
-
     def _row(f, kind):
         c1, c2, c3 = st.columns([4, 1, 1])
         c1.markdown(
@@ -1581,29 +1578,31 @@ def render_files_page():
             st.image(f["path"], width=320)
         st.divider()
 
-    with tab_up:
-        ups = file_store.list_files("uploads")
-        if not ups:
-            st.caption("첨부한 파일이 없습니다. 입력창에 이미지를 올리면 여기에 보관됩니다.")
-        for f in ups:
-            _row(f, "uploads")
-
-    with tab_ex:
-        done = len(ss.results)
-        st.caption("진단 결과를 파일로 생성해 보관합니다.")
-        _stamp = datetime.now().strftime("%Y%m%d_%H%M")
-        g1, g2, _sp = st.columns([1, 1, 2])
-        if g1.button("결과 JSON 생성", use_container_width=True, disabled=(done == 0)):
-            file_store.save("exports", f"wapt_results_{_stamp}.json", _results_json())
-            st.rerun()
-        if g2.button("결과 CSV 생성", use_container_width=True, disabled=(done == 0)):
-            file_store.save("exports", f"wapt_results_{_stamp}.csv", _results_csv())
-            st.rerun()
-        exs = file_store.list_files("exports")
-        if not exs:
-            st.caption("생성한 파일이 없습니다.")
-        for f in exs:
-            _row(f, "exports")
+    with st.container(border=True):   # 다른 페이지처럼 패널 안에 담아 배경·테두리 통일
+        st.markdown(theme.panel_label("파일"), unsafe_allow_html=True)
+        tab_up, tab_ex = st.tabs(["첨부 파일", "생성 파일"])
+        with tab_up:
+            ups = file_store.list_files("uploads")
+            if not ups:
+                st.caption("첨부한 파일이 없습니다. 입력창에 이미지를 올리면 여기에 보관됩니다.")
+            for f in ups:
+                _row(f, "uploads")
+        with tab_ex:
+            done = len(ss.results)
+            st.caption("진단 결과를 파일로 생성해 보관합니다.")
+            _stamp = datetime.now().strftime("%Y%m%d_%H%M")
+            g1, g2, _sp = st.columns([1, 1, 2])
+            if g1.button("결과 JSON 생성", use_container_width=True, disabled=(done == 0)):
+                file_store.save("exports", f"wapt_results_{_stamp}.json", _results_json())
+                st.rerun()
+            if g2.button("결과 CSV 생성", use_container_width=True, disabled=(done == 0)):
+                file_store.save("exports", f"wapt_results_{_stamp}.csv", _results_csv())
+                st.rerun()
+            exs = file_store.list_files("exports")
+            if not exs:
+                st.caption("생성한 파일이 없습니다.")
+            for f in exs:
+                _row(f, "exports")
 
 
 # ── 채팅 전송·백그라운드 처리 ─────────────────────────────

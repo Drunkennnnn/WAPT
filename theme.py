@@ -15,7 +15,8 @@ CREAM = "#FCFAF5"     # 페이지 바탕
 BEIGE = "#F4EEE4"     # 패널 / 보조 서피스
 CARD = "#FFFFFF"      # 안쪽 카드
 BORDER = "#E7DFD2"    # 헤어라인(가는 선)
-PANEL_BORDER = "#A6916A"  # 패널 테두리 — 배경(베이지)과 확실히 대비되게 진한 톤
+PANEL_BORDER = "#A6916A"  # 패널 테두리 — 진한 톤(배경과 확실히 대비)
+PANEL_BG = "#EADFCB"  # 패널 '안' 배경 — 페이지(크림)보다 한참 진해 안/밖 구분이 또렷
 INK = "#3D2B1F"       # 본문(에스프레소)
 MUTE = "#8C7F6E"      # 보조 텍스트
 TAUPE = "#7A7066"     # 주 채움(알약)
@@ -79,9 +80,10 @@ def css() -> str:
   .stButton button:disabled, .stFormSubmitButton button:disabled {{
     background:{BEIGE} !important; cursor:not-allowed; }}
   .stButton button:disabled * {{ color:{MUTE} !important; }}
-  /* 테두리 컨테이너를 베이지 패널로 — 테두리를 굵게(3px)·진한 색으로 배경과 확실히 구분 */
+  /* 패널(테두리 컨테이너) — 안 배경을 페이지보다 진하게({PANEL_BG}) + 굵은(4px) 진한 테두리.
+     '안(패널)과 밖(페이지)' 색이 확실히 달라 모든 페이지에서 구분이 또렷하다. */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
-    background:{BEIGE}; border:3px solid {PANEL_BORDER}; border-radius:14px; }}
+    background:{PANEL_BG}; border:4px solid {PANEL_BORDER}; border-radius:14px; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
   /* 사이드바 네비 버튼(진단/결과/파일) — 단색 아이콘+볼드, 글씨 키우고 왼쪽 정렬.
