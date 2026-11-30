@@ -1065,13 +1065,24 @@ def _render_chat_input():
 _TOP_INNER_H = 150
 
 
+def _panel():
+    """테두리 패널 컨테이너 — 테마가 배경·테두리를 입히도록 마커(.wapt-panel)를 넣는다.
+
+    Streamlit 1.67 은 st.container(border=True) 테두리를 stVerticalBlock 이 그리는데
+    '테두리 있는 것'만 고를 안정적 선택자가 없어(emotion 해시는 버전마다 바뀜) 마커로 집는다.
+    """
+    c = st.container(border=True)
+    c.markdown("<span class='wapt-panel'></span>", unsafe_allow_html=True)
+    return c
+
+
 def _top_panel(title: str):
     """상단 패널의 '제목(고정) + 스크롤 박스' 틀을 연다. with 블록 안에 내용을 그린다.
 
     바깥 테두리 박스 안에 제목을 먼저(스크롤 밖) 두고, 내용은 고정 높이 스크롤 영역에.
     → 세 패널 높이가 '상태' 높이로 같아지고, 제목은 스크롤해도 고정된다.
     """
-    box = st.container(border=True)
+    box = _panel()
     box.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
                  f" margin-bottom:6px;'>{title}</div>", unsafe_allow_html=True)
     # 안쪽 스크롤 영역은 테두리 없이(바깥 패널 테두리만 보이게 — 이중 테두리 방지).
@@ -1108,7 +1119,7 @@ def render_scan_page():
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     # 채팅 — 라이브 뷰 '아래'
     st.markdown(theme.panel_label(f"채팅 ({len(ss.messages)})"), unsafe_allow_html=True)
-    with st.container(border=True):
+    with _panel():
         st.fragment(_chat_history_frag,
                     run_every=(0.8 if ss.get("chat_active") else None),
                     key="wapt_chat_hist")()
@@ -1419,7 +1430,7 @@ def render_results_page():
     review = sum(1 for r in ss.results.values() if r["verdict"] == "추가확인")
     good = sum(1 for r in ss.results.values() if r["verdict"] == "양호")
 
-    with st.container(border=True):
+    with _panel():
         st.markdown(theme.panel_label("진단 요약"), unsafe_allow_html=True)
         st.caption(f"대상: http://{ss.host}/ · 환경: {ss.env}")
         k = st.columns(5)
@@ -1457,7 +1468,7 @@ def render_results_page():
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
 
-    with st.container(border=True):
+    with _panel():
         st.markdown(theme.panel_label("항목별 결과"), unsafe_allow_html=True)
         scanned = [it for it in ITEMS if it["code"] in ss.results]
         if not scanned:
@@ -1476,7 +1487,7 @@ def render_results_page():
             title = f"{icon} {code} · {it['name']} — {r['verdict']}"
             if conf:
                 title += f"  (신뢰도 {conf})"
-            with st.expander(title, expanded=(r["verdict"] == "취약")):
+            with st.expander(title, expanded=False):   # 기본 접힘(펼침은 사용자가)
                 if conf:
                     st.markdown(f"**신뢰도** {conf}")
                 st.markdown(f"**엔드포인트** `{r['endpoint']}`")
@@ -1578,7 +1589,7 @@ def render_files_page():
             st.image(f["path"], width=320)
         st.divider()
 
-    with st.container(border=True):   # 다른 페이지처럼 패널 안에 담아 배경·테두리 통일
+    with _panel():   # 다른 페이지처럼 패널 안에 담아 배경·테두리 통일
         st.markdown(theme.panel_label("파일"), unsafe_allow_html=True)
         tab_up, tab_ex = st.tabs(["첨부 파일", "생성 파일"])
         with tab_up:

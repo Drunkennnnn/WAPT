@@ -80,10 +80,17 @@ def css() -> str:
   .stButton button:disabled, .stFormSubmitButton button:disabled {{
     background:{BEIGE} !important; cursor:not-allowed; }}
   .stButton button:disabled * {{ color:{MUTE} !important; }}
-  /* 패널(테두리 컨테이너) — 안 배경을 페이지보다 진하게({PANEL_BG}) + 굵은(4px) 진한 테두리.
-     '안(패널)과 밖(페이지)' 색이 확실히 달라 모든 페이지에서 구분이 또렷하다. */
-  div[data-testid="stVerticalBlockBorderWrapper"] {{
-    background:{PANEL_BG}; border:4px solid {PANEL_BORDER}; border-radius:14px; }}
+  /* 패널(st.container(border=True)) — 안 배경을 페이지보다 진하게({PANEL_BG}) + 굵은(4px)
+     진한 테두리로 '안(패널)과 밖(페이지)' 색을 확실히 구분. 모든 페이지 공통.
+     ※ Streamlit 1.67 은 테두리를 stVerticalBlock 이 그리는데 '테두리 있는 컨테이너'만
+       집을 안정적 선택자가 없다(emotion 해시는 버전마다 바뀜). 그래서 app.py 가 패널마다
+       넣는 마커(.wapt-panel)를 stable testid 와 함께 :has 로 집어 '그 컨테이너'만 꾸민다. */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-panel){{
+    background:{PANEL_BG} !important; border:4px solid {PANEL_BORDER} !important;
+    border-radius:14px !important; }}
+  /* 마커 자체는 자리를 차지하지 않게 숨긴다(:has 는 display:none 이어도 매칭됨) */
+  [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] .wapt-panel){{
+    display:none !important; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
   /* 사이드바 네비 버튼(진단/결과/파일) — 단색 아이콘+볼드, 글씨 키우고 왼쪽 정렬.
