@@ -755,10 +755,11 @@ def render_poller():
 # ── 진단 페이지: 접이식 설정 패널들 ─────────────────────────
 def _render_settings_panel():
     """진단 설정 — 대상·환경·항목·범위·강도·상한·로그인(예전 칩 팝오버+고급 패널을 한곳에)."""
+    # 1/3 폭 패널이라 라벨이 긴 라디오는 세로로(가로면 줄바꿈돼 지저분).
     tgts = TARGETS
     tnames = list(tgts)
     cur_t = next((n for n, h in tgts.items() if h == ss.host), "직접 입력")
-    tsel = st.radio("대상", tnames, index=tnames.index(cur_t), horizontal=True)
+    tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
     ss.host = (st.text_input("호스트 직접 입력", ss.host)
                if tgts[tsel] is None else tgts[tsel])
 
@@ -780,8 +781,7 @@ def _render_settings_panel():
 
     _hr()
     modes = ["전체 자동 순회", "특정 구역 집중"]
-    ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode),
-                             horizontal=True)
+    ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode))
     ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
                                     placeholder="예: 로그인/검색 페이지 위주")
                       if ss.scope_mode == "특정 구역 집중" else "")
@@ -1038,31 +1038,31 @@ def _status_fragment():
                f"Burp {'켜짐' if ss.use_burp else '꺼짐'}")
 
     with st.container(border=True):
+        # 1/3 폭이라 세로로 쌓는다: 상태 pill + 동작 → 진행·취약 → 설정 요약 → 버튼 한 줄.
         st.markdown(
-            f"<div style='display:flex; gap:10px; align-items:center; flex-wrap:wrap;"
+            f"<div style='display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
             f" font-size:12px;'>"
             f"<span style='background:{col}22; color:{col}; font-weight:700;"
             f" padding:3px 11px; border-radius:20px;'>{state}</span>"
-            f"<span style='color:{theme.INK};'>{action}</span>"
-            f"<span style='color:{theme.MUTE};'>· 진행 {done}/{len(ITEMS)}</span>"
-            f"<span style='color:{theme.VULN}; font-weight:600;'>· 취약 {vuln}</span>"
-            f"</div>", unsafe_allow_html=True)
-        c = st.columns([5, 1.2, 1.2, 1.5])
-        c[0].markdown(
-            f"<div style='font-size:12px; color:{theme.MUTE}; padding-top:9px;'>"
+            f"<span style='color:{theme.INK};'>{action}</span></div>"
+            f"<div style='font-size:12px; margin-top:4px;'>"
+            f"<span style='color:{theme.MUTE};'>진행 {done}/{len(ITEMS)}</span>"
+            f"<span style='color:{theme.VULN}; font-weight:600;'> · 취약 {vuln}</span></div>"
+            f"<div style='font-size:11px; color:{theme.MUTE}; margin:4px 0 8px;'>"
             f"{summary}</div>", unsafe_allow_html=True)
-        if c[1].button("중지", use_container_width=True, disabled=not ss.active_scan,
+        c = st.columns(3, gap="small")
+        if c[0].button("중지", use_container_width=True, disabled=not ss.active_scan,
                        help="진단 중지(협조적 — 브라우저를 닫아 다음 가능 지점에서 멈춤)"):
             scan_store.request_stop(ss.active_scan)
             ss.scan_queue = []
             ss.current_action = "진단 중지 중…"
             st.rerun(scope="app")
-        if c[2].button("지우기", use_container_width=True,
+        if c[1].button("지우기", use_container_width=True,
                        help="대화 기록·진행 로그 비우기(진단 결과는 유지)"):
             ss.messages = []
             ss.steps = []
             st.rerun(scope="app")
-        if c[3].button("진단 시작", type="primary", use_container_width=True,
+        if c[2].button("시작", type="primary", use_container_width=True,
                        disabled=bool(ss.active_scan), help="현재 설정으로 진단 시작"):
             _start_scan_from_compose()
             st.rerun(scope="app")
@@ -1115,18 +1115,22 @@ def render_scan_page():
     """진단(홈) 화면 — 상단 탭 없이 한 화면. 상태 줄 + 접이식 설정 바 2개 +
     좌(채팅) · 우(브라우저/진행 로그/발견 사항) 2:3 배치.
 
-    설정은 접이식(expander)으로 두되, 펼치면 '고정 높이 스크롤 박스'에 담아
-    홈이 아래로 길게 늘어나지 않고 그 안에서 스크롤로 내려 보게 한다.
+    상태 줄·진단 설정·브라우저·Burp 세 개를 한 줄(1:1:1)에 가로로 둬 전체폭 바가
+    세로로 쌓여 길쭉해 보이지 않게 한다. 설정은 접이식(expander)으로 두되, 펼치면
+    '고정 높이 스크롤 박스'에 담아 홈이 아래로 길어지지 않고 그 안에서 스크롤로 보게 한다.
     """
-    st.fragment(_status_fragment,
-                run_every=(1.0 if ss.active_scan else None), key="wapt_status")()
-
-    with st.expander("⚙ 진단 설정", expanded=False):
-        with st.container(height=380):      # 펼쳐도 홈이 안 길어지게 — 고정 높이 스크롤
-            _render_settings_panel()
-    with st.expander("🌐 브라우저·Burp", expanded=False):
-        with st.container(height=320):
-            _render_browser_burp_panel()
+    top = st.columns(3, gap="small")
+    with top[0]:
+        st.fragment(_status_fragment,
+                    run_every=(1.0 if ss.active_scan else None), key="wapt_status")()
+    with top[1]:
+        with st.expander("⚙ 진단 설정", expanded=False):
+            with st.container(height=360):   # 펼쳐도 홈이 안 길어지게 — 고정 높이 스크롤
+                _render_settings_panel()
+    with top[2]:
+        with st.expander("🌐 브라우저·Burp", expanded=False):
+            with st.container(height=360):
+                _render_browser_burp_panel()
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
     left, right = st.columns([2, 3], gap="medium")
