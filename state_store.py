@@ -19,7 +19,7 @@ _lock = threading.Lock()
 # 붙어(scan_store 는 같은 프로세스 메모리라 F5 로는 안 날아감) 완료 결과가 유실되지 않는다.
 # 서버를 완전히 재시작하면 scan_store 가 비어 snapshot=None → sync 가 안전하게 정리한다.
 _KEYS = ("results", "burp_count", "host", "env", "steps", "current_action",
-         "active_scan")
+         "active_scan", "recent_hosts")
 
 
 def load() -> dict:

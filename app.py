@@ -103,6 +103,10 @@ def init_state():
     ss.setdefault("live_cdp_ws", None)       # 브라우저 CDP ws (실시간 영상용)
     ss.setdefault("use_burp", True)          # 트래픽을 Burp 프록시로 보냄 (기본 켜짐)
     ss.setdefault("page", "진단")             # 진단 | 결과 | 파일
+    # 최근 입력한 대상(호스트) 목록 — 대상 입력창에서 클릭/포커스 시 뜬다(최신 앞).
+    ss.setdefault("recent_hosts", saved.get("recent_hosts", []))
+    if ss.host and ss.host not in ss.recent_hosts:
+        ss.recent_hosts = [ss.host] + ss.recent_hosts
 
 
 init_state()
@@ -274,12 +278,18 @@ def _render_usage(s):
     st.caption("※ 전체 내역은 openrouter.ai/activity 에서 확인하세요.")
 
 
-# 진단 대상 프리셋 (사용자/관리자 사이트)
-# TODO(범용화): 이 고정 IP 와 scan_prompt._AUTHORIZATION 의 'JM Collection' 문구는
-#   '엔게이지먼트(진단 대상) 설정'이다. 추후 설정 파일/입력으로 분리해 제품에서 떼어낸다.
-TARGETS = {"사용자 사이트": "54.116.236.139",
-           "관리자 사이트": "3.37.85.177",
-           "직접 입력": None}
+# 대상(호스트)은 '직접 입력'만 지원한다(특정 사이트 프리셋 없음 — 범용화).
+# 최근 입력값은 ss.recent_hosts 로 보관해 입력창에서 바로 고를 수 있게 한다.
+# (scan_prompt._AUTHORIZATION 의 제품 특정 문구는 별도 과제)
+def _remember_host(host: str) -> None:
+    """입력한 호스트를 최근 목록 맨 앞에 넣는다(중복 제거·최대 8개). 파일로도 보관."""
+    h = (host or "").strip()
+    if not h:
+        return
+    ss.host = h
+    ss.recent_hosts = [h] + [x for x in ss.get("recent_hosts", []) if x and x != h]
+    ss.recent_hosts = ss.recent_hosts[:8]
+    state_store.save(ss)   # 최근 목록 영속화(새로고침해도 유지)
 
 
 def scan_options() -> dict:
@@ -752,13 +762,19 @@ def render_poller():
 # ── 진단 페이지: 접이식 설정 패널들 ─────────────────────────
 def _render_settings_panel():
     """진단 설정 — 대상·환경·항목·범위·강도·상한·로그인(예전 칩 팝오버+고급 패널을 한곳에)."""
-    # 1/3 폭 패널이라 라벨이 긴 라디오는 세로로(가로면 줄바꿈돼 지저분).
-    tgts = TARGETS
-    tnames = list(tgts)
-    cur_t = next((n for n, h in tgts.items() if h == ss.host), "직접 입력")
-    tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
-    ss.host = (st.text_input("호스트 직접 입력", ss.host)
-               if tgts[tsel] is None else tgts[tsel])
+    # 대상(호스트) — 직접 입력. 최근 입력값은 클릭/포커스하면 목록으로 뜨고, 새 값은
+    # 그냥 입력하면 추가된다(accept_new_options). 특정 사이트 프리셋은 없앴다(범용화).
+    opts = [h for h in ([ss.host] if ss.host else []) + list(ss.get("recent_hosts", [])) if h]
+    opts = list(dict.fromkeys(opts))   # 현재값 맨 앞 + 최근(중복 제거)
+    sel = st.selectbox(
+        "대상 (호스트/IP 직접 입력)", options=opts,
+        index=(opts.index(ss.host) if ss.host in opts else None),
+        accept_new_options=True,
+        placeholder="호스트/IP 입력 (예: 54.116.236.139) · 최근 입력은 눌러서 선택",
+        help="진단 대상 호스트나 IP 를 직접 입력하세요. 한 번 입력한 값은 다음부터 "
+             "입력창을 눌렀을 때 목록으로 떠서 바로 고를 수 있습니다.")
+    if sel and sel.strip() != (ss.host or ""):
+        _remember_host(sel)
 
     ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
                       index=0 if ss.env == "조치 전" else 1, horizontal=True)
@@ -915,14 +931,14 @@ def _render_browser():
         components.html(html, height=_LIVE_H, scrolling=False)
     elif ss.live_shot:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:4px solid {theme.PANEL_BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; border:2px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:#000; overflow:hidden; display:flex;"
             f" align-items:center; justify-content:center;'>"
             f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
             f" object-fit:contain;'/></div>", unsafe_allow_html=True)
     else:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:4px solid {theme.PANEL_BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; border:2px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:{theme.PANEL_BG}; overflow:hidden; display:flex;"
             f" flex-direction:column; align-items:center; justify-content:center;"
             f" gap:6px; color:{theme.MUTE};'>"
@@ -979,10 +995,9 @@ def _status_fragment():
     vuln = sum(1 for r in ss.results.values() if r.get("verdict") == "취약")
     action = ss.current_action or "대기 중"
 
-    cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
-    cur_t = cur_t.split(" (")[0]
+    host_disp = ss.host or "대상 미설정"
     item = "전체 항목" if ss.selected == _ALL_CODE else ss.selected
-    summary = (f"{cur_t} · {item} · {ss.intensity} · "
+    summary = (f"{host_disp} · {item} · {ss.intensity} · "
                f"Burp {'켜짐' if ss.use_burp else '꺼짐'}")
 
     # 제목('상태')과 테두리는 바깥(render_scan_page)이 그린다 → 여기선 스크롤 내용만.
