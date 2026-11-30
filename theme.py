@@ -15,7 +15,7 @@ CREAM = "#FCFAF5"     # 페이지 바탕
 BEIGE = "#F4EEE4"     # 패널 / 보조 서피스
 CARD = "#FFFFFF"      # 안쪽 카드
 BORDER = "#E7DFD2"    # 헤어라인(가는 선)
-PANEL_BORDER = "#C3B295"  # 패널 테두리 — 배경과 또렷이 구분되게 한 톤 진한 베이지
+PANEL_BORDER = "#A6916A"  # 패널 테두리 — 배경(베이지)과 확실히 대비되게 진한 톤
 INK = "#3D2B1F"       # 본문(에스프레소)
 MUTE = "#8C7F6E"      # 보조 텍스트
 TAUPE = "#7A7066"     # 주 채움(알약)
@@ -79,19 +79,24 @@ def css() -> str:
   .stButton button:disabled, .stFormSubmitButton button:disabled {{
     background:{BEIGE} !important; cursor:not-allowed; }}
   .stButton button:disabled * {{ color:{MUTE} !important; }}
-  /* 테두리 컨테이너를 베이지 패널로 — 테두리를 살짝 두껍고 또렷한 색으로(구분 잘 되게) */
+  /* 테두리 컨테이너를 베이지 패널로 — 테두리를 굵게(3px)·진한 색으로 배경과 확실히 구분 */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
-    background:{BEIGE}; border:2px solid {PANEL_BORDER}; border-radius:14px; }}
+    background:{BEIGE}; border:3px solid {PANEL_BORDER}; border-radius:14px; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
-  /* 사이드바 네비 버튼(진단/결과/파일) — 이모지+볼드, 글씨 키우고 왼쪽 정렬.
-     각 항목에 '투명 테두리'를 둘러 활성(primary)·비활성 상태가 같은 크기로 보이게. */
+  /* 사이드바 네비 버튼(진단/결과/파일) — 단색 아이콘+볼드, 글씨 키우고 왼쪽 정렬.
+     투명 2px 테두리로 활성·비활성 크기 통일. */
   [data-testid="stSidebar"] .stButton button{{
     font-size:16px !important; font-weight:700 !important;
     justify-content:flex-start !important; padding:8px 12px !important;
     border:2px solid transparent !important; }}
   [data-testid="stSidebar"] .stButton button *{{
     font-size:16px !important; font-weight:700 !important; }}
+  /* 비활성(secondary) 항목 — 배경·테두리 모두 투명(텍스트+아이콘만). 활성(진단)은 캐러멜 유지 */
+  [data-testid="stSidebar"] .stButton button[kind="secondary"]{{
+    background:transparent !important; border-color:transparent !important; box-shadow:none !important; }}
+  [data-testid="stSidebar"] .stButton button[kind="secondary"]:hover:enabled{{
+    background:{BEIGE} !important; }}
   /* 라이브 영상 iframe — st.iframe 에 넘긴 16:9 고정 치수(818x460)를 '그대로' 쓴다.
      aspect-ratio 로 높이를 재계산하지 않으므로 st.iframe height 와 어긋나지 않음
      → 박스 밖으로 넘치거나 아래 토글/Burp 줄과 겹치지 않는다. 좁으면 max-width 로만 축소. */
