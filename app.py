@@ -651,18 +651,21 @@ def _usage_short() -> str:
     return "미조회"
 
 
-_NAV_ITEMS = [("진단", "🔍"), ("결과", "📊"), ("파일", "📁")]
+# (페이지값, Material 아이콘) — 노션처럼 색 없는 단색 아이콘(텍스트 색을 따라감).
+_NAV_ITEMS = [("진단", ":material/search:"),
+              ("결과", ":material/bar_chart:"),
+              ("파일", ":material/folder:")]
 
 
 def render_sidebar():
-    """좌측 사이드바: 페이지 네비(진단/결과/파일, 이모지+볼드 버튼) + 맨 아래 모델·사용량."""
+    """좌측 사이드바: 페이지 네비(진단/결과/파일, 단색 아이콘+볼드 버튼) + 맨 아래 모델·사용량."""
     with st.sidebar:
         st.markdown(
             f"<div style='font-size:15px; font-weight:600; color:{theme.INK};"
             f" margin:4px 0 10px;'>WAPT Console</div>", unsafe_allow_html=True)
-        # 라디오(동그라미) 대신 이모지+볼드 네비 버튼. 현재 페이지는 강조(primary)로 표시.
-        for page, emoji in _NAV_ITEMS:
-            if st.button(f"{emoji} {page}", key=f"nav_{page}",
+        # 라디오(동그라미) 대신 단색 아이콘+볼드 네비 버튼. 현재 페이지는 강조(primary)로 표시.
+        for page, icon in _NAV_ITEMS:
+            if st.button(page, icon=icon, key=f"nav_{page}",
                          use_container_width=True,
                          type="primary" if ss.page == page else "secondary"):
                 ss.page = page
