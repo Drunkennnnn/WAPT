@@ -960,10 +960,6 @@ def render_live():
 # 판정별 아이콘 (결과 토글 라벨용)
 _VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
 
-# 결과 내보내기 컬럼 순서(JSON rows·CSV 공용)
-_EXPORT_FIELDS = ("code", "name", "verdict", "confidence", "endpoint", "param",
-                  "payload", "evidence", "remediation")
-
 
 def _result_rows() -> list[dict]:
     """ss.results 를 코드·명칭이 붙은 행 목록으로 만든다(취약→추가확인→양호 순)."""
@@ -981,7 +977,7 @@ def _result_rows() -> list[dict]:
             "payload": r.get("payload", ""),
             "evidence": r.get("evidence", ""),
             "remediation": r.get("remediation", ""),
-            "findings": r.get("findings", []),   # JSON 에만 실림(CSV 는 _EXPORT_FIELDS 평면)
+            "findings": r.get("findings", []),   # JSON 에 전부 실림(CSV 는 발견별로 펼침)
         })
     rows.sort(key=lambda x: order.get(x["verdict"], 3))
     return rows
@@ -1005,15 +1001,111 @@ def _results_json() -> bytes:
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
 
+# CSV: '공격포인트(발견)별 한 줄' — 진단 중 찾은 모든 param·payload 가 드러나도록 펼친다.
+# 거대 evidence 블록은 제외(스프레드시트 가독성) — 전체 근거 산문은 JSON·Markdown 에 있다.
+_CSV_FIELDS = ("code", "name", "verdict", "confidence", "endpoint", "param",
+               "type", "payload", "result", "remediation")
+
+
+def _finding_rows() -> list[dict]:
+    """결과를 '공격포인트(발견)별 한 줄'로 펼친다(CSV 용).
+
+    findings 가 있으면 발견마다 한 행(param·type·payload·result)을 내고, 없으면
+    항목 요약 한 행을 낸다. finding 에 endpoint 가 없으면 항목 대표 endpoint 로 채운다.
+    (result = 그 포인트의 짧은 관측 결과. 전체 근거는 Markdown·JSON 참조.)
+    """
+    out = []
+    for row in _result_rows():                 # 이미 취약→추가확인→양호 로 정렬됨
+        base = {"code": row["code"], "name": row["name"],
+                "confidence": row["confidence"], "remediation": row["remediation"]}
+        findings = row.get("findings") or []
+        if findings:
+            for f in findings:
+                out.append({**base,
+                            "verdict": f.get("verdict") or row["verdict"],
+                            "endpoint": f.get("endpoint") or row["endpoint"],
+                            "param": f.get("param", ""),
+                            "type": f.get("type", ""),
+                            "payload": f.get("payload", ""),
+                            "result": f.get("evidence", "")})
+        else:
+            out.append({**base,
+                        "verdict": row["verdict"],
+                        "endpoint": row["endpoint"],
+                        "param": row["param"],
+                        "type": "",
+                        "payload": row["payload"],
+                        "result": ""})
+    return out
+
+
 def _results_csv() -> bytes:
-    """결과 행 목록을 CSV 바이트로 만든다(Excel 한글 대비 UTF-8 BOM)."""
+    """공격포인트별 행 목록을 CSV 바이트로 만든다(Excel 한글 대비 UTF-8 BOM)."""
     buf = io.StringIO()
-    # extrasaction="ignore": 평면 컬럼(_EXPORT_FIELDS)에 없는 키(findings 등)는 CSV 에서 제외
-    w = csv.DictWriter(buf, fieldnames=_EXPORT_FIELDS, extrasaction="ignore")
+    w = csv.DictWriter(buf, fieldnames=_CSV_FIELDS, extrasaction="ignore")
     w.writeheader()
-    for row in _result_rows():
+    for row in _finding_rows():
         w.writerow(row)
     return buf.getvalue().encode("utf-8-sig")
+
+
+def _md_cell(s: str) -> str:
+    """Markdown 표 셀용: 파이프·개행을 무력화해 표가 깨지지 않게 한다."""
+    return (s or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+
+def _md_code(s: str) -> str:
+    """요약 줄용 인라인 코드 — 값에 백틱이 있으면 감싸지 않는다(코드스팬 깨짐 방지)."""
+    s = (s or "").strip()
+    return f"`{s}`" if s and "`" not in s else s
+
+
+def _results_md() -> bytes:
+    """결과를 사람이 읽는 Markdown 리포트로 만든다.
+
+    항목마다 판정·대표 요약·'발견한 공격 포인트 전부(표)'·근거 산문·조치를 싣는다.
+    (CSV 가 데이터용 평면 표라면, 이쪽은 읽기용 전체 리포트다.)
+    """
+    rows = _result_rows()
+    vuln = sum(1 for x in rows if x["verdict"] == "취약")
+    review = sum(1 for x in rows if x["verdict"] == "추가확인")
+    good = sum(1 for x in rows if x["verdict"] == "양호")
+    L = ["# 웹 애플리케이션 취약점 진단 결과", "",
+         f"- **대상**: http://{ss.host}/",
+         f"- **환경**: {ss.env}",
+         f"- **생성**: {datetime.now().isoformat(timespec='seconds')}",
+         f"- **종합 등급**: {compute_grade(ss.results)}",
+         f"- **요약**: 취약 {vuln} · 추가확인 {review} · 양호 {good} (총 {len(rows)})",
+         ""]
+    for row in rows:
+        icon = _VERDICT_ICON.get(row["verdict"], "⚪")
+        conf = f" · 신뢰도 {row['confidence']}" if row.get("confidence") else ""
+        L += [f"## {icon} [{row['code']}] {row['name']} — {row['verdict']}{conf}", ""]
+        if row.get("endpoint"):
+            L.append(f"- **대표 엔드포인트**: {_md_code(row['endpoint'])}")
+        if row.get("param"):
+            L.append(f"- **삽입위치**: {_md_code(row['param'])}")
+        if row.get("payload"):
+            L.append(f"- **페이로드**: {_md_code(row['payload'])}")
+        L.append("")
+        findings = row.get("findings") or []
+        if findings:
+            L += [f"**발견한 공격 포인트 ({len(findings)}건)**", "",
+                  "| # | 판정 | 엔드포인트 | 파라미터 | 유형 | 페이로드 | 결과 |",
+                  "|---|------|-----------|---------|------|---------|------|"]
+            for i, f in enumerate(findings, 1):
+                L.append("| {i} | {v} | {ep} | {p} | {t} | {pl} | {r} |".format(
+                    i=i, v=_md_cell(f.get("verdict") or row["verdict"]),
+                    ep=_md_cell(f.get("endpoint") or row.get("endpoint", "")),
+                    p=_md_cell(f.get("param", "")), t=_md_cell(f.get("type", "")),
+                    pl=_md_cell(f.get("payload", "")), r=_md_cell(f.get("evidence", ""))))
+            L.append("")
+        if row.get("evidence"):
+            L += ["**근거**", "", row["evidence"], ""]
+        if row.get("remediation"):
+            L += ["**조치**", "", row["remediation"], ""]
+        L += ["---", ""]
+    return "\n".join(L).encode("utf-8")
 
 
 _CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
@@ -1144,9 +1236,9 @@ def render_results_page():
         k[4].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
         st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
 
-        # 결과 내보내기(JSON·CSV) — 토큰 없이 ss.results 직렬화만 수행
+        # 결과 내보내기(JSON·CSV·Markdown) — 토큰 없이 ss.results 직렬화만 수행
         _stamp = datetime.now().strftime("%Y%m%d_%H%M")
-        d1, d2, d3, _sp = st.columns([1, 1, 1, 2])
+        d1, d2, d3, d4, _sp = st.columns([1, 1, 1, 1, 1.4])
         d1.download_button("⬇ JSON 내보내기", data=_results_json(),
                            file_name=f"wapt_results_{_stamp}.json",
                            mime="application/json",
@@ -1155,8 +1247,12 @@ def render_results_page():
                            file_name=f"wapt_results_{_stamp}.csv",
                            mime="text/csv",
                            use_container_width=True, disabled=(done == 0))
+        d3.download_button("⬇ Markdown 내보내기", data=_results_md(),
+                           file_name=f"wapt_results_{_stamp}.md",
+                           mime="text/markdown",
+                           use_container_width=True, disabled=(done == 0))
         # 전체 기록 삭제 — 되돌릴 수 없어 팝오버에서 한 번 더 확인
-        with d3.popover("🗑 기록 전체 삭제", use_container_width=True,
+        with d4.popover("🗑 기록 전체 삭제", use_container_width=True,
                         disabled=(done == 0)):
             st.caption("저장된 진단 기록을 '전부' 삭제합니다. 되돌릴 수 없습니다.")
             if st.button("전체 삭제 확정", type="primary", use_container_width=True,
