@@ -16,7 +16,7 @@ BEIGE = "#F4EEE4"     # 패널 / 보조 서피스
 CARD = "#FFFFFF"      # 안쪽 카드
 BORDER = "#E7DFD2"    # 헤어라인(가는 선)
 PANEL_BORDER = "#A6916A"  # 패널 테두리 — 진한 톤(배경과 확실히 대비)
-PANEL_BG = "#F0E8D6"  # 패널 '안' 배경 — 페이지(크림)와 구분되되 너무 진하지 않게(연한 베이지)
+PANEL_BG = "#F3ECDD"  # 패널 '안' 배경 — 연한 베이지(페이지 크림보다 살짝 진해 구분되되 은은)
 INK = "#3D2B1F"       # 본문(에스프레소)
 MUTE = "#8C7F6E"      # 보조 텍스트
 TAUPE = "#7A7066"     # 주 채움(알약)
@@ -86,8 +86,8 @@ def css() -> str:
        집을 안정적 선택자가 없다(emotion 해시는 버전마다 바뀜). 그래서 app.py 가 패널마다
        넣는 마커(.wapt-panel)를 stable testid 와 함께 :has 로 집어 '그 컨테이너'만 꾸민다. */
   [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-panel){{
-    background:{PANEL_BG} !important; border:2px solid {PANEL_BORDER} !important;
-    border-radius:14px !important; }}
+    background:{PANEL_BG} !important; border:1px solid {PANEL_BORDER} !important;
+    border-radius:12px !important; }}
   /* 마커 자체는 자리를 차지하지 않게 숨긴다(:has 는 display:none 이어도 매칭됨) */
   [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] .wapt-panel){{
     display:none !important; }}

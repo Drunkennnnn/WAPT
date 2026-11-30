@@ -931,14 +931,14 @@ def _render_browser():
         components.html(html, height=_LIVE_H, scrolling=False)
     elif ss.live_shot:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:2px solid {theme.PANEL_BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:#000; overflow:hidden; display:flex;"
             f" align-items:center; justify-content:center;'>"
             f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
             f" object-fit:contain;'/></div>", unsafe_allow_html=True)
     else:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:2px solid {theme.PANEL_BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:{theme.PANEL_BG}; overflow:hidden; display:flex;"
             f" flex-direction:column; align-items:center; justify-content:center;"
             f" gap:6px; color:{theme.MUTE};'>"
