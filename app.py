@@ -1037,35 +1037,38 @@ def _status_fragment():
     summary = (f"{cur_t} · {item} · {ss.intensity} · "
                f"Burp {'켜짐' if ss.use_burp else '꺼짐'}")
 
-    with st.container(border=True):
-        # 1/3 폭이라 세로로 쌓는다: 상태 pill + 동작 → 진행·취약 → 설정 요약 → 버튼 한 줄.
-        st.markdown(
-            f"<div style='display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
-            f" font-size:12px;'>"
-            f"<span style='background:{col}22; color:{col}; font-weight:700;"
-            f" padding:3px 11px; border-radius:20px;'>{state}</span>"
-            f"<span style='color:{theme.INK};'>{action}</span></div>"
-            f"<div style='font-size:12px; margin-top:4px;'>"
-            f"<span style='color:{theme.MUTE};'>진행 {done}/{len(ITEMS)}</span>"
-            f"<span style='color:{theme.VULN}; font-weight:600;'> · 취약 {vuln}</span></div>"
-            f"<div style='font-size:11px; color:{theme.MUTE}; margin:4px 0 8px;'>"
-            f"{summary}</div>", unsafe_allow_html=True)
-        c = st.columns(3, gap="small")
-        if c[0].button("중지", use_container_width=True, disabled=not ss.active_scan,
-                       help="진단 중지(협조적 — 브라우저를 닫아 다음 가능 지점에서 멈춤)"):
-            scan_store.request_stop(ss.active_scan)
-            ss.scan_queue = []
-            ss.current_action = "진단 중지 중…"
-            st.rerun(scope="app")
-        if c[1].button("지우기", use_container_width=True,
-                       help="대화 기록·진행 로그 비우기(진단 결과는 유지)"):
-            ss.messages = []
-            ss.steps = []
-            st.rerun(scope="app")
-        if c[2].button("시작", type="primary", use_container_width=True,
-                       disabled=bool(ss.active_scan), help="현재 설정으로 진단 시작"):
-            _start_scan_from_compose()
-            st.rerun(scope="app")
+    # 바깥의 고정 높이 박스(render_scan_page)가 테두리를 그린다 → 여기선 내용만.
+    # 제목 줄(세 패널 높이선 맞춤용).
+    st.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
+                f" margin-bottom:8px;'>상태</div>", unsafe_allow_html=True)
+    # 1/3 폭이라 세로로 쌓는다: 상태 pill + 동작 → 진행·취약 → 설정 요약 → 버튼 한 줄.
+    st.markdown(
+        f"<div style='display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
+        f" font-size:12px;'>"
+        f"<span style='background:{col}22; color:{col}; font-weight:700;"
+        f" padding:3px 11px; border-radius:20px;'>{state}</span>"
+        f"<span style='color:{theme.INK};'>{action}</span></div>"
+        f"<div style='font-size:12px; margin-top:4px;'>"
+        f"<span style='color:{theme.MUTE};'>진행 {done}/{len(ITEMS)}</span>"
+        f"<span style='color:{theme.VULN}; font-weight:600;'> · 취약 {vuln}</span></div>"
+        f"<div style='font-size:11px; color:{theme.MUTE}; margin:4px 0 8px;'>"
+        f"{summary}</div>", unsafe_allow_html=True)
+    c = st.columns(3, gap="small")
+    if c[0].button("중지", use_container_width=True, disabled=not ss.active_scan,
+                   help="진단 중지(협조적 — 브라우저를 닫아 다음 가능 지점에서 멈춤)"):
+        scan_store.request_stop(ss.active_scan)
+        ss.scan_queue = []
+        ss.current_action = "진단 중지 중…"
+        st.rerun(scope="app")
+    if c[1].button("지우기", use_container_width=True,
+                   help="대화 기록·진행 로그 비우기(진단 결과는 유지)"):
+        ss.messages = []
+        ss.steps = []
+        st.rerun(scope="app")
+    if c[2].button("시작", type="primary", use_container_width=True,
+                   disabled=bool(ss.active_scan), help="현재 설정으로 진단 시작"):
+        _start_scan_from_compose()
+        st.rerun(scope="app")
 
 
 # 첨부 허용 확장자 — 이미지뿐 아니라 pdf·문서·md·json 등 웬만한 것.
@@ -1111,48 +1114,57 @@ def _render_chat_input():
         st.rerun()
 
 
-def render_scan_page():
-    """진단(홈) 화면 — 상단 탭 없이 한 화면. 상태 줄 + 접이식 설정 바 2개 +
-    좌(채팅) · 우(브라우저/진행 로그/발견 사항) 2:3 배치.
+# 상단 세 패널(상태·진단 설정·브라우저·Burp)의 '공통 고정 높이'.
+# 셋 다 같은 높이의 테두리 박스로 그리고, 내용이 넘치면 박스 안에서 스크롤한다
+# (높이를 똑같이 맞추고 긴 내용은 스크롤로 내려 본다).
+_TOP_PANEL_H = 320
 
-    상태 줄·진단 설정·브라우저·Burp 세 개를 한 줄(1:1:1)에 가로로 둬 전체폭 바가
-    세로로 쌓여 길쭉해 보이지 않게 한다. 설정은 접이식(expander)으로 두되, 펼치면
-    '고정 높이 스크롤 박스'에 담아 홈이 아래로 길어지지 않고 그 안에서 스크롤로 보게 한다.
+
+def render_scan_page():
+    """진단(홈) 화면 — 상단 탭 없이 한 화면.
+
+    상태 · 진단 설정 · 브라우저·Burp 세 패널을 한 줄(1:1:1)에 '같은 고정 높이'로 두고,
+    내용이 넘치면 각 박스 안에서 스크롤한다(세 박스 높이가 항상 동일). 그 아래
+    좌(채팅) · 우(브라우저/진행 로그/발견 사항) 2:3 배치.
     """
     top = st.columns(3, gap="small")
     with top[0]:
-        st.fragment(_status_fragment,
-                    run_every=(1.0 if ss.active_scan else None), key="wapt_status")()
+        with st.container(height=_TOP_PANEL_H, border=True):
+            st.fragment(_status_fragment,
+                        run_every=(1.0 if ss.active_scan else None), key="wapt_status")()
     with top[1]:
-        with st.expander("⚙ 진단 설정", expanded=False):
-            with st.container(height=360):   # 펼쳐도 홈이 안 길어지게 — 고정 높이 스크롤
-                _render_settings_panel()
+        with st.container(height=_TOP_PANEL_H, border=True):
+            st.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
+                        f" margin-bottom:8px;'>⚙ 진단 설정</div>", unsafe_allow_html=True)
+            _render_settings_panel()
     with top[2]:
-        with st.expander("🌐 브라우저·Burp", expanded=False):
-            with st.container(height=360):
-                _render_browser_burp_panel()
+        with st.container(height=_TOP_PANEL_H, border=True):
+            st.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
+                        f" margin-bottom:8px;'>🌐 브라우저·Burp</div>", unsafe_allow_html=True)
+            _render_browser_burp_panel()
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
-    left, right = st.columns([2, 3], gap="medium")
-    with left:
-        st.markdown(theme.panel_label(f"채팅 ({len(ss.messages)})"), unsafe_allow_html=True)
-        with st.container(border=True):
-            st.fragment(_chat_history_frag,
-                        run_every=(0.8 if ss.get("chat_active") else None),
-                        key="wapt_chat_hist")()
-            _render_chat_input()
-            _render_model_footer()      # 입력창 아래 모델 선택(클로드식) + ⚙(키·목록·사용량)
-    with right:
-        sub = st.tabs(["브라우저", "진행 로그", "발견 사항"])
-        with sub[0]:
-            _render_browser()                       # ★ main run (영상 깜빡임 방지)
-        with sub[1]:
-            st.fragment(_log_frag,
-                        run_every=(1.0 if ss.active_scan else None), key="wapt_log")()
-        with sub[2]:
-            st.fragment(_findings_frag,
-                        run_every=(1.0 if ss.active_scan else None), key="wapt_find")()
-        _render_live_common()
+    # 라이브 뷰(브라우저/진행 로그/발견 사항) — 위
+    sub = st.tabs(["브라우저", "진행 로그", "발견 사항"])
+    with sub[0]:
+        _render_browser()                       # ★ main run (영상 깜빡임 방지)
+    with sub[1]:
+        st.fragment(_log_frag,
+                    run_every=(1.0 if ss.active_scan else None), key="wapt_log")()
+    with sub[2]:
+        st.fragment(_findings_frag,
+                    run_every=(1.0 if ss.active_scan else None), key="wapt_find")()
+    _render_live_common()
+
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+    # 채팅 — 라이브 뷰 '아래'
+    st.markdown(theme.panel_label(f"채팅 ({len(ss.messages)})"), unsafe_allow_html=True)
+    with st.container(border=True):
+        st.fragment(_chat_history_frag,
+                    run_every=(0.8 if ss.get("chat_active") else None),
+                    key="wapt_chat_hist")()
+        _render_chat_input()
+        _render_model_footer()      # 입력창 아래 모델 선택(클로드식) + ⚙(키·목록·사용량)
 
 
 # ── 결과 내보내기(JSON·CSV·Markdown) ───────────────────────
