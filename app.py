@@ -978,6 +978,7 @@ def _result_rows() -> list[dict]:
             "evidence": r.get("evidence", ""),
             "remediation": r.get("remediation", ""),
             "findings": r.get("findings", []),   # JSON 에 전부 실림(CSV 는 발견별로 펼침)
+            "wire_evidence": r.get("wire_evidence", []),  # 결정적 체크가 캡처한 실제 req/resp
         })
     rows.sort(key=lambda x: order.get(x["verdict"], 3))
     return rows
@@ -1060,6 +1061,24 @@ def _md_code(s: str) -> str:
     return f"`{s}`" if s and "`" not in s else s
 
 
+# LLM 근거가 비거나 placeholder 로만 저장된 경우(파싱 실패) — 숨기지 말고 명시한다.
+_EVIDENCE_PLACEHOLDERS = {"", "__RESULT__", "-", "(근거 없음)"}
+# 원문 증적 코드블록 트림 상한(요청은 짧고, 응답엔 추출 데이터가 앞부분에 실림).
+_WIRE_REQ_LIMIT = 1500
+_WIRE_RESP_LIMIT = 3000
+
+
+def _md_block(s: str, limit: int) -> str:
+    """코드펜스 안에 넣을 원문(요청/응답)을 안전 길이로 자른다(펜스 깨짐 방지 포함)."""
+    s = (s or "").strip()
+    if not s:
+        return "(캡처 없음)"
+    s = s.replace("```", "ˋˋˋ")               # 코드펜스 조기종료 방지
+    if len(s) > limit:
+        s = s[:limit].rstrip() + f"\n…(생략 {len(s) - limit}자 — 전체는 JSON 참조)"
+    return s
+
+
 def _results_md() -> bytes:
     """결과를 사람이 읽는 Markdown 리포트로 만든다.
 
@@ -1100,10 +1119,30 @@ def _results_md() -> bytes:
                     p=_md_cell(f.get("param", "")), t=_md_cell(f.get("type", "")),
                     pl=_md_cell(f.get("payload", "")), r=_md_cell(f.get("evidence", ""))))
             L.append("")
-        if row.get("evidence"):
+        ev_text = (row.get("evidence") or "").strip()
+        if ev_text and ev_text not in _EVIDENCE_PLACEHOLDERS:
             L += ["**근거**", "", row["evidence"], ""]
+        elif ev_text in _EVIDENCE_PLACEHOLDERS and (row.get("wire_evidence") or row.get("findings")):
+            # 파싱 실패로 LLM 근거가 비어도 아래 원문 증적/발견에 실제 결과가 있음을 알린다.
+            L += ["**근거**", "",
+                  "_LLM 근거가 저장되지 않았습니다(파싱 실패). 실제 요청/응답은 아래 '원문 증적' 참조._", ""]
         if row.get("remediation"):
             L += ["**조치**", "", row["remediation"], ""]
+        # 원문 증적 — 결정적 체크가 캡처한 '실제 요청/응답'(추출된 데이터가 여기에 남는다)
+        wire = row.get("wire_evidence") or []
+        if wire:
+            L += [f"**원문 증적 — 실제 요청/응답 ({len(wire)}건)**", ""]
+            for i, ev in enumerate(wire, 1):
+                head = f"#### 증적 {i} — {ev.get('verdict', '')} · {_md_code(ev.get('endpoint', ''))}"
+                if ev.get("param"):
+                    head += f" · 파라미터 {_md_code(ev['param'])}"
+                L += [head, ""]
+                if ev.get("payload"):
+                    L.append(f"- 페이로드: {_md_code(ev['payload'])}")
+                if ev.get("evidence"):
+                    L.append(f"- 근거: {_md_cell(ev['evidence'])}")
+                L += ["", "요청", "```http", _md_block(ev.get("request", ""), _WIRE_REQ_LIMIT), "```",
+                      "응답", "```http", _md_block(ev.get("response", ""), _WIRE_RESP_LIMIT), "```", ""]
         L += ["---", ""]
     return "\n".join(L).encode("utf-8")
 
