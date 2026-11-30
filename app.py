@@ -177,8 +177,12 @@ sync_chat()
 
 
 # ── API 키 · 모델 설정 ──────────────────────────────────────
-def _render_model_panel(s=None):
-    """모델·API 키 설정 패널(사용량은 _render_usage 로 분리)."""
+def _render_model_panel(s=None, show_select=True):
+    """모델·API 키 설정 패널(사용량은 _render_usage 로 분리).
+
+    show_select=False 면 모델 '선택' 위젯은 그리지 않는다(선택은 채팅 입력창 아래
+    _render_model_footer 가 담당 — 클로드식). 대신 현재 모델 .env 저장 버튼만 둔다.
+    """
     s = s or config.get_settings()
 
     # 키가 이미 .env/환경에 있으면 입력창을 숨기고, 바꿀 때만 펼친다
@@ -212,16 +216,23 @@ def _render_model_panel(s=None):
         except Exception as e:
             st.error(f"실패: {type(e).__name__} — {e}")
 
-    opts = list(ss.model_list) if ss.model_list else list(model_config.CURATED)
-    if s.llm_model not in opts:
-        opts = [s.llm_model] + opts
-    model_sel = st.selectbox("모델", opts, index=opts.index(s.llm_model))
-    persist_model = st.checkbox(".env 에 모델 저장", key="persist_model")
-    if model_sel != s.llm_model:
-        model_config.apply_runtime(model=model_sel)
-        if persist_model:
-            model_config.save_to_env(LLM_MODEL=model_sel)
-        st.rerun()
+    if show_select:
+        opts = list(ss.model_list) if ss.model_list else list(model_config.CURATED)
+        if s.llm_model not in opts:
+            opts = [s.llm_model] + opts
+        model_sel = st.selectbox("모델", opts, index=opts.index(s.llm_model))
+        persist_model = st.checkbox(".env 에 모델 저장", key="persist_model")
+        if model_sel != s.llm_model:
+            model_config.apply_runtime(model=model_sel)
+            if persist_model:
+                model_config.save_to_env(LLM_MODEL=model_sel)
+            st.rerun()
+    else:
+        # 모델 선택은 채팅 입력창 아래가 담당 → 여기선 현재 모델 .env 저장만.
+        st.caption(f"현재 모델: `{s.llm_model}`")
+        if st.button("현재 모델을 .env 에 저장", use_container_width=True):
+            model_config.save_to_env(LLM_MODEL=s.llm_model)
+            st.success("저장됨")
 
 
 def _render_usage(s):
@@ -824,12 +835,27 @@ def _render_browser_burp_tab():
     render_crawl()
 
 
-def _render_model_api_tab():
-    """모델·API — 모델/키 설정 + 사용량."""
+def _render_model_footer():
+    """채팅 입력창 바로 아래 모델 선택(클로드식) — 작은 selectbox + ⚙ 팝오버.
+
+    ⚙ 팝오버 안에 키 설정·모델 목록 불러오기·현재 모델 .env 저장·사용량을 모은다
+    (예전 '모델·API' 탭 내용). 긴 버튼들이 좁은 팝오버 안으로 들어가 가로로 안 길어진다.
+    """
     s = config.get_settings()
-    _render_model_panel(s)
-    _hr("12px 0")
-    _render_usage(s)
+    opts = list(ss.model_list) if ss.model_list else list(model_config.CURATED)
+    if s.llm_model not in opts:
+        opts = [s.llm_model] + opts
+    c1, c2 = st.columns([6, 1], gap="small")
+    sel = c1.selectbox("모델", opts, index=opts.index(s.llm_model),
+                       label_visibility="collapsed", key="model_footer_sel")
+    if sel != s.llm_model:
+        model_config.apply_runtime(model=sel)
+        st.rerun()
+    with c2.popover("⚙", use_container_width=True, help="API 키 · 모델 목록 · 사용량"):
+        with st.container(height=360):
+            _render_model_panel(s, show_select=False)
+            _hr("10px 0")
+            _render_usage(s)
 
 
 def _preset_summary(p: dict) -> str:
@@ -1182,6 +1208,7 @@ def _render_run_tab():
                         run_every=(0.8 if ss.get("chat_active") else None),
                         key="wapt_chat_hist")()
             _render_chat_input()
+            _render_model_footer()      # 입력창 아래 모델 선택(클로드식) + ⚙(키·목록·사용량)
     with right:
         sub = st.tabs(["브라우저", "진행 로그", "발견 사항"])
         with sub[0]:
@@ -1196,8 +1223,8 @@ def _render_run_tab():
 
 
 def render_scan_page():
-    """진단 페이지 = 탭 5개."""
-    tabs = st.tabs(["실행", "진단 설정", "브라우저·Burp", "모델·API", "설정 저장·불러오기"])
+    """진단 페이지 = 탭 4개(모델·API 는 실행 탭 입력창 아래 모델 선택으로 이동)."""
+    tabs = st.tabs(["실행", "진단 설정", "브라우저·Burp", "설정 저장·불러오기"])
     with tabs[0]:
         _render_run_tab()
     with tabs[1]:
@@ -1205,8 +1232,6 @@ def render_scan_page():
     with tabs[2]:
         _render_browser_burp_tab()
     with tabs[3]:
-        _render_model_api_tab()
-    with tabs[4]:
         _render_presets_tab()
 
 
