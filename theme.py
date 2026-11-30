@@ -83,6 +83,12 @@ def css() -> str:
     background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
+  /* 사이드바 네비 버튼(진단/결과/파일) — 이모지+볼드, 글씨 키우고 왼쪽 정렬 */
+  [data-testid="stSidebar"] .stButton button{{
+    font-size:16px !important; font-weight:700 !important;
+    justify-content:flex-start !important; padding:8px 12px !important; }}
+  [data-testid="stSidebar"] .stButton button *{{
+    font-size:16px !important; font-weight:700 !important; }}
   /* 라이브 영상 iframe — st.iframe 에 넘긴 16:9 고정 치수(818x460)를 '그대로' 쓴다.
      aspect-ratio 로 높이를 재계산하지 않으므로 st.iframe height 와 어긋나지 않음
      → 박스 밖으로 넘치거나 아래 토글/Burp 줄과 겹치지 않는다. 좁으면 max-width 로만 축소. */

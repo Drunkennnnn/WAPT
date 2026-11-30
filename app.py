@@ -321,7 +321,7 @@ def _begin_item_scan(code: str, goto_live: bool = False) -> bool:
     """항목 하나를 백그라운드 스캔으로 시작한다. 이미 진행 중이면 False.
 
     goto_live=True 면 라이브 화면을 볼 수 있게 '진단' 페이지로 전환한다
-    (네비 위젯 key 'page_nav' 도 함께 맞춰 전환이 실제로 반영되게 한다).
+    (네비가 버튼이므로 ss.page 만 바꾸면 되고, 다음 런 상단에서 적용하도록 예약한다).
     """
     if ss.active_scan:
         return False
@@ -336,8 +336,7 @@ def _begin_item_scan(code: str, goto_live: bool = False) -> bool:
         daemon=True,
     ).start()
     if goto_live:
-        # 위젯(page_nav)이 이미 생성된 뒤 여기서 바로 바꾸면 Streamlit 예외가 난다.
-        # 다음 런 상단(위젯 생성 전)에서 적용하도록 예약한다.
+        # 페이지 전환은 다음 런 상단(라우팅)에서 ss.page 로 적용하도록 예약한다.
         ss._pending_page = "진단"
     return True
 
@@ -640,18 +639,6 @@ def render_crawl():
 
 
 # ── 사이드바 ──────────────────────────────────────────────
-def _go_page():
-    """사이드바 네비 콜백 — 위젯값(page_nav)을 ss.page 로 반영.
-
-    (key + on_change 로 단일화해야 default 와 외부 상태가 어긋나 전환이 튕기지 않는다.
-     선택이 해제되면 현재 페이지를 유지한다.)
-    """
-    if ss.page_nav:
-        ss.page = ss.page_nav
-    else:
-        ss.page_nav = ss.page
-
-
 def _usage_short() -> str:
     """사이드바 맨 아래 한 줄용 사용량 요약 — 한도 있으면 %, 없으면 사용액, 미조회면 '미조회'."""
     info = ss.get("usage_info")
@@ -664,16 +651,22 @@ def _usage_short() -> str:
     return "미조회"
 
 
+_NAV_ITEMS = [("진단", "🔍"), ("결과", "📊"), ("파일", "📁")]
+
+
 def render_sidebar():
-    """좌측 사이드바: 페이지 네비(진단/결과/파일) + 맨 아래 모델·사용량 한 줄."""
-    if "page_nav" not in ss:
-        ss.page_nav = ss.page
+    """좌측 사이드바: 페이지 네비(진단/결과/파일, 이모지+볼드 버튼) + 맨 아래 모델·사용량."""
     with st.sidebar:
         st.markdown(
             f"<div style='font-size:15px; font-weight:600; color:{theme.INK};"
             f" margin:4px 0 10px;'>WAPT Console</div>", unsafe_allow_html=True)
-        st.radio("페이지", ["진단", "결과", "파일"], key="page_nav",
-                 on_change=_go_page, label_visibility="collapsed")
+        # 라디오(동그라미) 대신 이모지+볼드 네비 버튼. 현재 페이지는 강조(primary)로 표시.
+        for page, emoji in _NAV_ITEMS:
+            if st.button(f"{emoji} {page}", key=f"nav_{page}",
+                         use_container_width=True,
+                         type="primary" if ss.page == page else "secondary"):
+                ss.page = page
+                st.rerun()
         # 맨 아래로 밀어내는 여백(사이드바 상·하 분리)
         st.markdown("<div style='height:40vh;'></div>", unsafe_allow_html=True)
         st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
@@ -946,62 +939,11 @@ def _log_frag():
         st.caption("아직 진행 로그가 없어요. 진단을 시작하면 단계가 여기에 쌓입니다.")
 
 
-def _findings_frag():
-    """발견 사항(프래그먼트) — 취약·추가확인만 verdict_card 로(취약 먼저)."""
-    name_of = {it["code"]: it["name"] for it in ITEMS}
-    rows = [(c, r) for c, r in ss.results.items()
-            if r.get("verdict") in ("취약", "추가확인")]
-    if not rows:
-        st.caption("아직 발견한 취약점이 없어요.")
-        return
-    order = {"취약": 0, "추가확인": 1}
-    rows.sort(key=lambda cr: order.get(cr[1].get("verdict"), 2))
-    for code, r in rows:
-        st.markdown(theme.verdict_card(code, name_of.get(code, code), r),
-                    unsafe_allow_html=True)
-        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
-
-
-def _steps_json() -> bytes:
-    """진행 로그(ss.steps)를 JSON 바이트로 직렬화한다(내려받기용)."""
-    payload = {"target": f"http://{ss.host}/",
-               "exported_at": datetime.now().isoformat(timespec="seconds"),
-               "steps": [list(s) for s in ss.steps]}
-    return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-
-
-def _latest_gif_path():
-    """결과에 녹화 GIF(gif_path)가 있고 파일이 실제로 있으면 경로를 돌려준다(없으면 None).
-
-    agent_runner 가 아직 GIF 를 안 만들므로 지금은 None — 버튼 자리만 비활성으로 둔다.
-    """
-    for r in ss.results.values():
-        p = r.get("gif_path")
-        if p and os.path.exists(p):
-            return p
-    return None
-
-
-def _render_live_common():
-    """브라우저·로그·발견 하위 탭 아래 공통 줄 — 진행 JSON / 녹화 GIF / Burp 요청 수."""
-    st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
-    _stamp = datetime.now().strftime("%Y%m%d_%H%M")
-    c1, c2, c3 = st.columns([1.3, 1.3, 1])
-    c1.download_button("⬇ 진행 기록 JSON", data=_steps_json(),
-                       file_name=f"wapt_steps_{_stamp}.json", mime="application/json",
-                       use_container_width=True, disabled=not ss.steps)
-    gif = _latest_gif_path()
-    if gif:
-        with open(gif, "rb") as f:
-            c2.download_button("⬇ 녹화 GIF", data=f.read(),
-                               file_name=os.path.basename(gif), mime="image/gif",
-                               use_container_width=True)
-    else:
-        c2.button("⬇ 녹화 GIF", use_container_width=True, disabled=True,
-                  help="녹화 GIF 는 아직 생성되지 않습니다(agent_runner 에서 켜면 표시).")
-    c3.markdown(
+def _render_burp_count():
+    """라이브 뷰 아래 Burp 요청 수 한 줄(오른쪽)."""
+    st.markdown(
         f"<div style='text-align:right; font-size:11px; color:{theme.MUTE};"
-        f" padding-top:9px;'>Burp 요청 "
+        f" margin-top:4px;'>Burp 요청 "
         f"<span style='font-family:monospace; color:{theme.INK};'>{ss.burp_count}</span>"
         f"</div>", unsafe_allow_html=True)
 
@@ -1151,17 +1093,13 @@ def render_scan_page():
             _render_browser_burp_panel()
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
-    # 라이브 뷰(브라우저/진행 로그/발견 사항) — 위
-    sub = st.tabs(["브라우저", "진행 로그", "발견 사항"])
-    with sub[0]:
-        _render_browser()                       # ★ main run (영상 깜빡임 방지)
-    with sub[1]:
+    # 라이브 뷰(브라우저) — 탭 없이 바로. ★ main run(영상 깜빡임 방지)
+    _render_browser()
+    _render_burp_count()
+    # 진행 로그 — 라이브 뷰 '아래', 겹치지 않게 접이식(펼칠 때만 보임)
+    with st.expander("진행 로그", expanded=False):
         st.fragment(_log_frag,
                     run_every=(1.0 if ss.active_scan else None), key="wapt_log")()
-    with sub[2]:
-        st.fragment(_findings_frag,
-                    run_every=(1.0 if ss.active_scan else None), key="wapt_find")()
-    _render_live_common()
 
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     # 채팅 — 라이브 뷰 '아래'
@@ -1732,10 +1670,9 @@ def _submit_chat(text: str, files) -> None:
 
 
 # ── 페이지 라우팅 ────────────────────────────────────────
-# 프로그램적 페이지 전환(재진단·채팅 시작 등)은 네비 위젯 생성 '전'에 적용해야 예외가 없다.
+# 프로그램적 페이지 전환(재진단·채팅 시작 등). 네비가 버튼이라 ss.page 만 맞추면 된다.
 if ss.get("_pending_page"):
     ss.page = ss._pending_page
-    ss.page_nav = ss._pending_page
     del ss["_pending_page"]
 
 render_sidebar()
