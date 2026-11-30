@@ -912,14 +912,14 @@ def _render_browser():
         components.html(html, height=_LIVE_H, scrolling=False)
     elif ss.live_shot:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; border:2px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:#000; overflow:hidden; display:flex;"
             f" align-items:center; justify-content:center;'>"
             f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
             f" object-fit:contain;'/></div>", unsafe_allow_html=True)
     else:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; border:2px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:{theme.CREAM}; overflow:hidden; display:flex;"
             f" flex-direction:column; align-items:center; justify-content:center;"
             f" gap:6px; color:{theme.MUTE};'>"
@@ -1071,7 +1071,8 @@ def _top_panel(title: str):
     box = st.container(border=True)
     box.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
                  f" margin-bottom:6px;'>{title}</div>", unsafe_allow_html=True)
-    return box.container(height=_TOP_INNER_H)
+    # 안쪽 스크롤 영역은 테두리 없이(바깥 패널 테두리만 보이게 — 이중 테두리 방지).
+    return box.container(height=_TOP_INNER_H, border=False)
 
 
 def render_scan_page():

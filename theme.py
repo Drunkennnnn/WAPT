@@ -14,7 +14,8 @@ import math
 CREAM = "#FCFAF5"     # 페이지 바탕
 BEIGE = "#F4EEE4"     # 패널 / 보조 서피스
 CARD = "#FFFFFF"      # 안쪽 카드
-BORDER = "#E7DFD2"    # 헤어라인
+BORDER = "#E7DFD2"    # 헤어라인(가는 선)
+PANEL_BORDER = "#C3B295"  # 패널 테두리 — 배경과 또렷이 구분되게 한 톤 진한 베이지
 INK = "#3D2B1F"       # 본문(에스프레소)
 MUTE = "#8C7F6E"      # 보조 텍스트
 TAUPE = "#7A7066"     # 주 채움(알약)
@@ -78,15 +79,17 @@ def css() -> str:
   .stButton button:disabled, .stFormSubmitButton button:disabled {{
     background:{BEIGE} !important; cursor:not-allowed; }}
   .stButton button:disabled * {{ color:{MUTE} !important; }}
-  /* 테두리 컨테이너를 베이지 패널로 */
+  /* 테두리 컨테이너를 베이지 패널로 — 테두리를 살짝 두껍고 또렷한 색으로(구분 잘 되게) */
   div[data-testid="stVerticalBlockBorderWrapper"] {{
-    background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
+    background:{BEIGE}; border:2px solid {PANEL_BORDER}; border-radius:14px; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
-  /* 사이드바 네비 버튼(진단/결과/파일) — 이모지+볼드, 글씨 키우고 왼쪽 정렬 */
+  /* 사이드바 네비 버튼(진단/결과/파일) — 이모지+볼드, 글씨 키우고 왼쪽 정렬.
+     각 항목에 '투명 테두리'를 둘러 활성(primary)·비활성 상태가 같은 크기로 보이게. */
   [data-testid="stSidebar"] .stButton button{{
     font-size:16px !important; font-weight:700 !important;
-    justify-content:flex-start !important; padding:8px 12px !important; }}
+    justify-content:flex-start !important; padding:8px 12px !important;
+    border:2px solid transparent !important; }}
   [data-testid="stSidebar"] .stButton button *{{
     font-size:16px !important; font-weight:700 !important; }}
   /* 라이브 영상 iframe — st.iframe 에 넘긴 16:9 고정 치수(818x460)를 '그대로' 쓴다.
