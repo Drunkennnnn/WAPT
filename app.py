@@ -5,6 +5,13 @@ WAPT Console — 웹 애플리케이션 취약점 점검 운영 콘솔.
 
 browser-use + Burp + OpenRouter 에이전트를 조작·관측하는 패널. 실제 진단은
 agent_runner.py 가 수행하며(DEMO=False), DEMO=True 면 더미 데이터로 UI 가 돈다.
+
+화면 구조(browser-use web-ui 방식):
+  사이드바   = 페이지 이동(진단/결과/파일) + 맨 아래 모델·사용량 한 줄.
+  진단 페이지 = 탭 5개(실행 / 진단 설정 / 브라우저·Burp / 모델·API / 설정 저장·불러오기).
+    - 실행 탭  : 상태 줄 + 좌(채팅) · 우(브라우저·진행 로그·발견 사항) 2:3 배치.
+  깜빡임 제거 = 폴링(time.sleep+rerun) 대신 st.fragment(run_every=...) 로 부분 갱신.
+                영상 iframe 은 프래그먼트 '밖'(main run)에 둬 WebSocket 이 끊기지 않게 한다.
 """
 import base64
 import csv
@@ -13,7 +20,6 @@ import json
 import os
 import re
 import threading
-import time
 import uuid
 from datetime import datetime
 
@@ -31,6 +37,7 @@ import config
 import model_config
 import crawler
 import report_fill
+import presets_store
 from jutonggi import load_items
 
 st.set_page_config(page_title="WAPT Console", layout="wide")
@@ -95,7 +102,7 @@ def init_state():
     ss.setdefault("live_shot", None)         # 최신 크롬 스크린샷(data URL)
     ss.setdefault("live_cdp_ws", None)       # 브라우저 CDP ws (실시간 영상용)
     ss.setdefault("use_burp", True)          # 트래픽을 Burp 프록시로 보냄 (기본 켜짐)
-    ss.setdefault("page", "진단")             # 진단 | 결과
+    ss.setdefault("page", "진단")             # 진단 | 결과 | 파일
 
 
 init_state()
@@ -163,11 +170,13 @@ def sync_chat():
         ss.chat_active = None
 
 
+# 매 main run 마다 한 번 즉시 반영(상호작용·새로고침 시 바로 최신 상태로).
+# 주기적 폴링은 아래 render_poller() 프래그먼트가 담당한다.
 sync_active_scan()
 sync_chat()
 
 
-# ── API 키 · 모델 설정 (모델 칩 팝오버에 담김) ───────────────
+# ── API 키 · 모델 설정 ──────────────────────────────────────
 def _render_model_panel(s=None):
     """모델·API 키 설정 패널(사용량은 _render_usage 로 분리)."""
     s = s or config.get_settings()
@@ -216,7 +225,7 @@ def _render_model_panel(s=None):
 
 
 def _render_usage(s):
-    """OpenRouter 키의 사용량·잔여 크레딧 패널 (settings 팝오버 하단)."""
+    """OpenRouter 키의 사용량·잔여 크레딧 패널."""
     st.caption("API 사용량 (OpenRouter)")
     if not s.has_api_key:
         st.caption("키가 없어 조회할 수 없습니다.")
@@ -256,10 +265,26 @@ def _render_usage(s):
 
 # 진단 대상 프리셋 (사용자/관리자 사이트)
 # TODO(범용화): 이 고정 IP 와 scan_prompt._AUTHORIZATION 의 'JM Collection' 문구는
-#   '엔게이지먼트(진단 대상) 설정'이다. 추후 설정 파일/입력으로 분리해 제품에서 떼어낸다.
+#   '엔게이지먼트(진단 대상) 설정'이다. 저장 묶음(presets_store)으로 분리 중 —
+#   저장한 묶음의 host 도 아래 _all_targets() 가 대상 선택지에 함께 올린다.
 TARGETS = {"사용자 사이트": "54.116.236.139",
            "관리자 사이트": "3.37.85.177",
            "직접 입력": None}
+
+
+def _all_targets() -> dict:
+    """기본 대상 2개 + 저장한 설정 묶음의 host 를 합친 '대상 선택지' dict.
+
+    순서: 기본 2개 → 저장 묶음 host → '직접 입력'(센티넬 None, 항상 맨 끝).
+    """
+    out = {"사용자 사이트": "54.116.236.139", "관리자 사이트": "3.37.85.177"}
+    for p in presets_store.list_presets():
+        h = (p.get("host") or "").strip()
+        if h and h not in out.values():
+            label = f"{p.get('name') or h} ({h})"
+            out[label] = h
+    out["직접 입력"] = None
+    return out
 
 
 def scan_options() -> dict:
@@ -279,7 +304,7 @@ def scan_options() -> dict:
     }
 
 
-# ── 진단 실행(스텁 호출) ──────────────────────────────────
+# ── 진단 실행 ────────────────────────────────────────────
 def run_scan(code: str):
     """agent_runner 를 호출해 결과를 상태에 반영. 실제 진단은 agent_runner 책임."""
     ss.running = True
@@ -451,7 +476,7 @@ def tool_explain_result(code: str) -> dict:
     r = ss.results.get(c)
     if not r:
         return {"scanned": False, "code": c, "name": CODES[c]["name"],
-                "note": "아직 점검되지 않음 — '진단 설정' 패널에서 먼저 점검 필요"}
+                "note": "아직 점검되지 않음 — '진단 설정' 탭에서 먼저 점검 필요"}
     return {"scanned": True, "demo": agent_runner.DEMO, "code": c,
             "name": CODES[c]["name"], "verdict": r["verdict"],
             "confidence": r.get("confidence", ""),
@@ -474,6 +499,7 @@ def tool_run_task(task: str) -> dict:
               {**scan_options(), "free_task": task}),
         daemon=True,
     ).start()
+    ss._pending_page = "진단"
     return {"started": True, "task": task, "note": "라이브 뷰에서 진행 화면 확인"}
 
 
@@ -526,7 +552,7 @@ def tool_fill_report(results_file: str | None = None,
             "env": info.get("env"), "filled_items": info.get("items"),
             "summary_filled": info.get("summary_filled"),
             "detail_filled": info.get("detail_filled"),
-            "note": "'파일 관리 → 생성 파일'에서 내려받을 수 있습니다. "
+            "note": "'파일 → 생성 파일'에서 내려받을 수 있습니다. "
                     "상세결과는 실제 취약·추가확인 항목 기준으로 채웠습니다."}
 
 
@@ -584,9 +610,9 @@ def handle_command(text: str) -> str:
             "`FD` 항목 선택 · `상태` 진행 현황")
 
 
-# ── 상단 바 ──────────────────────────────────────────────
+# ── 사이트 크롤(브라우저·Burp 탭에서 사용) ──────────────────
 def render_crawl():
-    """사이트 크롤(URL 수집) 패널. 상단 '사이트 크롤' 팝오버에서 호출.
+    """사이트 크롤(URL 수집) 패널.
 
     URL 을 미리 모아 에이전트가 그 페이지들을 우선 점검한다.
     로그인 계정이 있으면 로그인한 상태로 크롤(로그인 뒤 페이지까지).
@@ -618,6 +644,7 @@ def render_crawl():
             st.rerun()
 
 
+# ── 사이드바 ──────────────────────────────────────────────
 def _go_page():
     """사이드바 네비 콜백 — 위젯값(page_nav)을 ss.page 로 반영.
 
@@ -630,8 +657,20 @@ def _go_page():
         ss.page_nav = ss.page
 
 
+def _usage_short() -> str:
+    """사이드바 맨 아래 한 줄용 사용량 요약 — 한도 있으면 %, 없으면 사용액, 미조회면 '미조회'."""
+    info = ss.get("usage_info")
+    if info:
+        used, limit = info.get("usage"), info.get("limit")
+        if isinstance(limit, (int, float)) and limit > 0 and isinstance(used, (int, float)):
+            return f"{used / limit * 100:.0f}%"
+        if isinstance(used, (int, float)):
+            return f"${used:.2f}"
+    return "미조회"
+
+
 def render_sidebar():
-    """좌측 사이드바 네비게이션: 진단 / 결과 / 파일."""
+    """좌측 사이드바: 페이지 네비(진단/결과/파일) + 맨 아래 모델·사용량 한 줄."""
     if "page_nav" not in ss:
         ss.page_nav = ss.page
     with st.sidebar:
@@ -640,20 +679,20 @@ def render_sidebar():
             f" margin:4px 0 10px;'>WAPT Console</div>", unsafe_allow_html=True)
         st.radio("페이지", ["진단", "결과", "파일"], key="page_nav",
                  on_change=_go_page, label_visibility="collapsed")
-
-
-def render_header():
-    """상단 바: 제품명만. 설정·크롤·모델은 입력부 위 제어 박스(render_compose)로 통합."""
-    st.markdown(
-        f"<div style='font-size:19px; font-weight:600; color:{theme.INK};"
-        f" line-height:1.5; padding:2px 0;'>WAPT Console</div>",
-        unsafe_allow_html=True)
-    st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
-                f" margin:8px 0 16px;'>", unsafe_allow_html=True)
+        # 맨 아래로 밀어내는 여백(사이드바 상·하 분리)
+        st.markdown("<div style='height:40vh;'></div>", unsafe_allow_html=True)
+        st.markdown(f"<hr style='border:none; border-top:1px solid {theme.BORDER};"
+                    f" margin:8px 0;'>", unsafe_allow_html=True)
+        _mshort = config.get_settings().llm_model.split("/")[-1]
+        st.markdown(
+            f"<div style='font-size:11px; color:{theme.MUTE}; line-height:1.7;'>"
+            f"<div>모델 · <span style='color:{theme.INK};'>{_mshort}</span></div>"
+            f"<div>사용량 · <span style='color:{theme.INK};'>{_usage_short()}</span></div>"
+            f"</div>", unsafe_allow_html=True)
 
 
 def _start_scan_from_compose():
-    """제어 박스의 '진단 시작'. '전체 항목' 선택 시 21개를 순차 큐로 돌린다."""
+    """'진단 시작'. '전체 항목' 선택 시 21개를 순차 큐로 돌린다."""
     if ss.selected == _ALL_CODE:
         codes = [it["code"] for it in ITEMS]
         ss.scan_queue = codes[1:]            # 나머지는 큐 → 완료 시 자동 연쇄
@@ -670,188 +709,195 @@ def _start_scan_from_compose():
     ).start()
 
 
-def _advanced_panel():
-    """자주 안 바꾸는 설정 — 팝오버(드롭다운) 안에서 스크롤로 보여준다(모달·늘어짐 X)."""
-    ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
-                      index=0 if ss.env == "조치 전" else 1, horizontal=True)
-    with st.expander("로그인 계정 " + ("설정됨" if ss.login_id else "(선택)")):
-        ss.login_id = st.text_input("아이디", ss.login_id)
-        ss.login_pw = st.text_input("비밀번호", ss.login_pw, type="password")
-        ss.login_url = st.text_input("로그인 URL (비우면 자동 탐색)", ss.login_url,
-                                     placeholder="예: /loginForm.do")
-        st.caption("계정은 세션에만 보관(저장 안 함). 입력값은 LLM 에 전달됩니다.")
-    ss.max_rounds = st.slider("max rounds (스텝 상한)", 5, 1000, ss.max_rounds, step=5)
-    ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
-
-
 def _hr(margin="8px 0"):
     st.markdown(f"<hr style='border:none;border-top:1px solid {theme.BORDER};"
                 f"margin:{margin};'>", unsafe_allow_html=True)
 
 
-# 강도 현재값 색점(안전=초록·표준=주황·공세적=빨강 → 낮음/중간/높음).
-_INT_DOT = {"낮음": "🟢", "중간": "🟠", "높음": "🔴"}
+# ── 깜빡임 제거: 폴링 프래그먼트 ────────────────────────────
+def _tick() -> None:
+    """프래그먼트가 주기적으로 부르는 폴링 코어(= 예전 time.sleep+rerun 대체).
 
-
-def _usage_chip_label() -> tuple[str, str]:
-    """사용량 칩 라벨(텍스트만)과 help(상세). 한도 있으면 사용률 %를 라벨에 노출."""
-    info = ss.get("usage_info")
-    if info:
-        used, limit = info.get("usage"), info.get("limit")
-        if isinstance(limit, (int, float)) and limit > 0 and isinstance(used, (int, float)):
-            pct = used / limit
-            return (f"사용량 **{pct * 100:.0f}%**",
-                    f"API 사용량 · ${used:.2f}/${limit:.0f} ({pct * 100:.0f}%)")
-        if isinstance(used, (int, float)):
-            return "**사용량**", f"API 사용량 · ${used:.4f} 사용 · 한도 무제한"
-    return "**사용량**", "API 사용량 · 미조회(열어서 ‘새로고침’)"
-
-
-def render_composer():
-    """모든 컨트롤을 '채팅 입력창 바로 위 한 줄 pill'로 모은 통합 작성 바.
-
-    칩(좌→우): 첨부＋ 대상🎯 항목📋 범위🧭 강도⚡ Burp 모델◆ 사용량💳 고급⚙ 진단시작▶.
-    각 칩은 아이콘+라벨(+현재값), 눌러서 바꾸고 팝오버 안에서 상세 선택. '진단 시작'만 아이콘(▶).
-    입력 줄: 메시지 + ↑(전송, Enter 도). ss.* 키·scan_options()·usage_donut 계약 유지.
+    진행 중인 진단·채팅 상태를 store 에서 읽어 ss 에 반영하고, '화면 전체를 다시
+    그려야 하는 변화'가 생기면 전체 rerun(scope="app") 을 건다 — 영상 iframe·입력창처럼
+    프래그먼트 '밖'(main run)에 그린 것들을 그때만 다시 그리기 위해서다.
+    할 일이 없으면(진단·채팅 둘 다 없음) 즉시 반환해 가볍게 끝낸다.
     """
-    s = config.get_settings()
-    ss.chrome_mode = "launch"       # 크롬 직접 실행(실시간 화면 + Burp 경유) 고정
-
-    # ── 대화 기록 — 바 '위'에, 독립 스크롤(바를 밀어내지 않게 normal flow) ──
-    if ss.messages:
-        with st.container(height=240, border=False):
-            for m in ss.messages[-20:]:
-                with st.chat_message(m["role"]):
-                    st.markdown(m["content"])
-
-    # 모델 끝단어(뒤 2토큰) — 예: deepseek-v4.1-flash → v4.1-flash
-    _mshort = "-".join(s.llm_model.split("/")[-1].split("-")[-2:])
-
-    # ── 생성 중: 바에 '답변 생성 중' + ⏹(중지) ──
-    if ss.get("chat_active"):
-        with st.container(border=True):
-            st.markdown("<span class='wapt-bar'></span>", unsafe_allow_html=True)
-            sc1, sc2 = st.columns([18, 1])
-            sc1.markdown(f"<div style='padding-top:8px; color:{theme.MUTE};'>"
-                         f"답변 생성 중…</div>", unsafe_allow_html=True)
-            if sc2.button("⏹", use_container_width=True, help="응답 중지"):
-                j = _chat_jobs.get(ss.chat_active)
-                if j:
-                    j["stop"] = True                   # 다음 라운드에 스레드도 중단
-                _chat_jobs.pop(ss.chat_active, None)    # 결과 폐기 → UI 즉시 중지
-                ss.messages.append({"role": "assistant", "content": "(중지됨)"})
-                ss.chat_active = None
-                st.rerun()
+    if not ss.active_scan and not ss.get("chat_active"):
         return
+    prev_ws = ss.live_cdp_ws
+    prev_active = bool(ss.active_scan)
+    prev_chat = bool(ss.get("chat_active"))
+    if ss.active_scan:
+        sync_active_scan()
+    if ss.get("chat_active"):
+        sync_chat()
+    scan_ended = prev_active and not ss.active_scan
+    # 대기열 자동 이어가기 — 진단이 '지금 막' 끝났고 다음 항목이 있으면 바로 시작.
+    if scan_ended and ss.get("scan_queue"):
+        _begin_item_scan(ss.scan_queue.pop(0))
+    big = (ss.live_cdp_ws != prev_ws            # 영상 주소가 새로 생김/바뀜
+           or scan_ended                         # 진단 끝/중지/오류
+           or (prev_chat and not ss.get("chat_active")))  # 채팅 응답 도착
+    if big:
+        st.rerun(scope="app")
 
-    nonce = ss.get("attach_nonce", 0)
-    attach_key = f"chat_attach_{nonce}"
-    cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
-    _tshort = cur_t.replace(" 사이트", "").replace(" 입력", "")
+
+def _poller():
+    """숨은 하트비트 프래그먼트 본체 — 상태만 폴링하고 아무것도 그리지 않는다."""
+    _tick()
+
+
+def render_poller():
+    """페이지와 무관하게 '진단·채팅이 도는 동안'만 상태를 폴링하는 숨은 프래그먼트.
+
+    진단이 다른 페이지(결과·파일)에서도 진행·완료되고 대기열이 이어지게 한다.
+    활동이 없으면 run_every=None 이라 아예 돌지 않는다(유휴 시 부하 0).
+    """
+    every = 1.0 if (ss.active_scan or ss.get("chat_active")) else None
+    st.fragment(_poller, run_every=every, key="wapt_poller")()
+
+
+# ── 진단 페이지: 탭 내용들 ─────────────────────────────────
+def _render_settings_tab():
+    """진단 설정 — 대상·환경·항목·범위·강도·상한·로그인(예전 칩 팝오버+고급 패널을 한곳에)."""
+    tgts = _all_targets()
+    tnames = list(tgts)
+    cur_t = next((n for n, h in tgts.items() if h == ss.host), "직접 입력")
+    tsel = st.radio("대상", tnames, index=tnames.index(cur_t), horizontal=True)
+    ss.host = (st.text_input("호스트 직접 입력", ss.host)
+               if tgts[tsel] is None else tgts[tsel])
+
+    ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
+                      index=0 if ss.env == "조치 전" else 1, horizontal=True)
+
+    _hr()
+    labels = [f"{it['code']} · {it['name']}" for it in ITEMS] + [_ALL_LABEL]
     if ss.selected == _ALL_CODE:
-        cur_code, _cur_name = "전체", f"{len(ITEMS)}개 항목"
+        idx = len(labels) - 1
     else:
-        cur_code = next((it["code"] for it in ITEMS if it["code"] == ss.selected),
-                        ITEMS[0]["code"])
-        _cur_name = next((it["name"] for it in ITEMS if it["code"] == cur_code), "")
-    _sm = {"전체 자동 순회": "전체", "특정 구역 집중": "특정구역"}.get(ss.scope_mode, "전체")
-    _ulabel, _uhelp = _usage_chip_label()
+        idx = next((i for i, it in enumerate(ITEMS) if it["code"] == ss.selected), 0)
+    choice = st.selectbox("진단 항목", labels, index=idx)
+    ss.selected = (_ALL_CODE if choice == _ALL_LABEL
+                   else ITEMS[labels.index(choice)]["code"])
+    if ss.selected == _ALL_CODE:
+        st.caption(f"전체 {len(ITEMS)}개를 하나씩 순차 진단합니다 · 항목당 max rounds "
+                   f"{ss.max_rounds} · 소요가 길어 자리를 비우지 않을 때 권장")
 
-    with st.container(border=True):
-        st.markdown("<span class='wapt-bar'></span>", unsafe_allow_html=True)
-        # ── 컨트롤 한 줄(좌→우). 내용에 맞춘 컬럼 + 내용-hug pill, 끝 spacer 로 좌측 정렬. ──
-        cc = st.columns([6, 11, 9, 11, 11, 9, 12, 9, 7, 4, 11], gap="small")
-        with cc[0].popover("**첨부**", use_container_width=False,
-                           help="파일 첨부 · 이미지·PDF·문서·md·json 등"):
-            st.file_uploader("첨부", accept_multiple_files=True, key=attach_key,
-                             label_visibility="collapsed",
-                             help="이미지·PDF·문서·md·json 등 대부분 첨부 가능")
-        with cc[1].popover(f"대상 **{_tshort}**", use_container_width=False,
-                           help=f"진단 대상 · 현재: {_tshort} ({ss.host})"):
-            tnames = list(TARGETS)
-            tsel = st.radio("대상", tnames, index=tnames.index(cur_t))
-            ss.host = (st.text_input("호스트 직접 입력", ss.host)
-                       if TARGETS[tsel] is None else TARGETS[tsel])
-        with cc[2].popover(f"항목 **{cur_code}**", use_container_width=False,
-                           help=f"진단 항목 · 현재: {cur_code} {_cur_name}"):
-            # 항목 목록 '맨 아래'에 전체 진단 선택지(별도 버튼 대신). 고르고 ▶ 로 시작.
-            labels = [f"{it['code']} · {it['name']}" for it in ITEMS] + [_ALL_LABEL]
-            if ss.selected == _ALL_CODE:
-                idx = len(labels) - 1
-            else:
-                idx = next((i for i, it in enumerate(ITEMS)
-                            if it["code"] == ss.selected), 0)
-            choice = st.selectbox("진단 항목", labels, index=idx,
-                                  label_visibility="collapsed")
-            ss.selected = (_ALL_CODE if choice == _ALL_LABEL
-                           else ITEMS[labels.index(choice)]["code"])
-            if ss.selected == _ALL_CODE:
-                st.caption(f"전체 {len(ITEMS)}개를 하나씩 순차 진단합니다 · "
-                           f"항목당 max rounds {ss.max_rounds}(고급에서 조정) · "
-                           "소요가 길어 자리를 비우지 않을 때 권장 · ▶ 로 시작")
-        with cc[3].popover(f"범위 **{_sm}**", use_container_width=False,
-                           help=f"순회 범위 · 현재: {ss.scope_mode}"):
-            modes = ["전체 자동 순회", "특정 구역 집중"]
-            ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode))
-            ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
-                                            placeholder="예: 로그인/검색 페이지 위주")
-                              if ss.scope_mode == "특정 구역 집중" else "")
-        with cc[4].popover(f"강도 **{ss.intensity}**", use_container_width=False,
-                           help=f"진단 강도 · 현재: {ss.intensity}"):
-            lvls = ["낮음", "중간", "높음"]
-            v = st.segmented_control("강도", lvls, default=ss.intensity,
-                                     label_visibility="collapsed")
-            ss.intensity = v or ss.intensity
-        with cc[5]:
-            # Burp: 토글 + "Burp" 라벨(같은 높이선). on/off 는 스위치 채움으로.
-            ss.use_burp = st.toggle(
-                "Burp", ss.use_burp,
-                help=f"Burp 프록시 경유(127.0.0.1:8080 선실행) · 현재: "
-                     f"{'켜짐' if ss.use_burp else '꺼짐'}")
-        with cc[6].popover(f"모델 **{_mshort}**", use_container_width=False,
-                           help=f"모델 · {s.llm_model.split('/')[-1]}"):
-            with st.container(height=300):
-                _render_model_panel(s)
-        with cc[7].popover(_ulabel, use_container_width=False, help=_uhelp):
-            with st.container(height=300):
-                _render_usage(s)
-        with cc[8].popover("**고급**", use_container_width=False,
-                           help="고급 설정 · 사이트 크롤"):
-            t1, t2 = st.tabs(["고급 설정", "사이트 크롤"])
-            with t1:
-                with st.container(height=320):
-                    _advanced_panel()
-            with t2:
-                render_crawl()
-        # 진단 시작/중지 — 아이콘만(강조색), active_scan 여부로 토글
-        if ss.active_scan:
-            if cc[9].button("⏸", use_container_width=False, type="primary",
-                            help="진단 중지(협조적 — 브라우저를 닫아 다음 가능 지점에서 "
-                                 "멈춥니다. 즉시 강제종료는 아님)"):
-                scan_store.request_stop(ss.active_scan)
-                ss.scan_queue = []
-                ss.current_action = "진단 중지 중…"
-                st.rerun()
-        else:
-            if cc[9].button("▶", use_container_width=False, type="primary",
-                            help="진단 시작(현재 설정 적용)"):
-                _start_scan_from_compose()
-                st.rerun()
+    _hr()
+    modes = ["전체 자동 순회", "특정 구역 집중"]
+    ss.scope_mode = st.radio("순회 범위", modes, index=modes.index(ss.scope_mode),
+                             horizontal=True)
+    ss.scope_focus = (st.text_input("집중 구역", ss.scope_focus,
+                                    placeholder="예: 로그인/검색 페이지 위주")
+                      if ss.scope_mode == "특정 구역 집중" else "")
 
-        # ── 입력 줄 — 메시지 + ↑(전송). Enter 로도 전송. ──
-        with st.form("composer_chat", clear_on_submit=True, border=False):
-            fc1, fc2 = st.columns([18, 1])
-            msg = fc1.text_input("메시지", label_visibility="collapsed",
-                                 placeholder="에이전트에게 지시하거나 결과를 물어보세요 "
-                                             "(예: SI 진단해줘 / SI 결과 알려줘)")
-            sent = fc2.form_submit_button("↑", use_container_width=True,
-                                          type="primary")
-        if sent:
-            _submit_chat(msg, ss.get(attach_key))
-            ss.attach_nonce = nonce + 1          # 첨부 입력 초기화
+    _hr()
+    lvls = ["낮음", "중간", "높음"]
+    v = st.segmented_control("강도", lvls, default=ss.intensity)
+    ss.intensity = v or ss.intensity
+    st.caption("낮음=안전(비파괴) · 중간=표준 · 높음=공세적(‘높음’일 때만 파괴적 행위 허용)")
+
+    ss.max_rounds = st.slider("max rounds (항목당 스텝 상한)", 5, 1000, ss.max_rounds, step=5)
+    ss.safe_scope = st.checkbox("범위 밖 호스트 차단", ss.safe_scope)
+
+    _hr()
+    with st.expander("로그인 계정 " + ("설정됨" if ss.login_id else "(선택)")):
+        ss.login_id = st.text_input("아이디", ss.login_id)
+        ss.login_pw = st.text_input("비밀번호", ss.login_pw, type="password")
+        ss.login_url = st.text_input("로그인 URL (비우면 자동 탐색)", ss.login_url,
+                                     placeholder="예: /loginForm.do")
+        st.caption("계정은 세션에만 보관(저장 안 함). 비밀번호는 설정 묶음에도 저장되지 "
+                   "않습니다. 입력값은 LLM 에 전달됩니다.")
+
+
+def _render_browser_burp_tab():
+    """브라우저·Burp — Burp 경유 토글 + 현재 프록시 주소 + 사이트 크롤."""
+    ss.use_burp = st.toggle("Burp 프록시 경유", ss.use_burp,
+                            help="켜면 진단 트래픽이 Burp 를 거칩니다(캡처·증적용).")
+    st.caption(f"현재 Burp 프록시 주소: `{config.get_settings().burp_proxy}` · "
+               "Burp 를 먼저 띄워 두세요(기본 127.0.0.1:8080).")
+    _hr("12px 0")
+    st.markdown(theme.panel_label("사이트 크롤"), unsafe_allow_html=True)
+    st.caption("점검 전 URL 을 미리 모아 두면 에이전트가 그 페이지들을 우선 점검합니다. "
+               "로그인 계정이 있으면 로그인 세션으로 크롤합니다.")
+    render_crawl()
+
+
+def _render_model_api_tab():
+    """모델·API — 모델/키 설정 + 사용량."""
+    s = config.get_settings()
+    _render_model_panel(s)
+    _hr("12px 0")
+    _render_usage(s)
+
+
+def _preset_summary(p: dict) -> str:
+    """저장 묶음 한 줄 요약."""
+    item = "전체" if p.get("selected") == _ALL_CODE else (p.get("selected") or "?")
+    bits = [p.get("host", "?"), p.get("env", ""), item, p.get("intensity", ""),
+            "Burp " + ("켜짐" if p.get("use_burp") else "꺼짐")]
+    if p.get("login_id"):
+        bits.append(f"계정 {p['login_id']}")
+    return " · ".join(b for b in bits if b)
+
+
+def _render_presets_tab():
+    """설정 저장/불러오기 — 현재 '진단 설정'을 이름 붙여 저장·불러오기·삭제·파일 교환."""
+    st.caption("자주 쓰는 ‘진단 설정’ 한 벌을 이름 붙여 저장하고, 골라서 불러옵니다. "
+               "비밀번호는 저장되지 않습니다.")
+
+    c1, c2 = st.columns([3, 1])
+    nm = c1.text_input("묶음 이름", key="preset_name",
+                       placeholder="예: 사용자사이트-중간-로그인")
+    if c2.button("현재 설정 저장", use_container_width=True, type="primary"):
+        if nm.strip():
+            presets_store.save(nm.strip(), presets_store.collect(ss))
+            st.success(f"‘{nm.strip()}’ 저장됨")
             st.rerun()
+        else:
+            st.warning("묶음 이름을 입력하세요.")
+
+    _hr("12px 0")
+    items = presets_store.list_presets()
+    if not items:
+        st.caption("저장된 설정 묶음이 없습니다. 위에서 현재 설정을 저장해 보세요.")
+    else:
+        names = [p["name"] for p in items]
+        sel = st.selectbox("저장된 묶음", names, key="preset_select")
+        p = next((x for x in items if x["name"] == sel), None)
+        if p:
+            st.caption(_preset_summary(p))
+            b1, b2, b3 = st.columns(3)
+            if b1.button("불러오기", type="primary", use_container_width=True):
+                presets_store.apply_to(ss, p)
+                st.success(f"‘{sel}’ 설정을 불러왔습니다.")
+                st.rerun()
+            b2.download_button("JSON 내려받기", data=presets_store.to_bytes(p),
+                               file_name=f"preset_{presets_store._safe_name(sel)}.json",
+                               mime="application/json", use_container_width=True)
+            with b3.popover("삭제", use_container_width=True):
+                st.caption(f"‘{sel}’ 묶음을 삭제합니다.")
+                if st.button("삭제 확정", type="primary", key="del_preset",
+                             use_container_width=True):
+                    presets_store.delete(sel)
+                    st.rerun()
+
+    _hr("12px 0")
+    up = st.file_uploader("설정 묶음 JSON 올리기", type=["json"], key="preset_upload")
+    if up is not None:
+        d = presets_store.from_bytes(up.getvalue())
+        if not d:
+            st.error("JSON 형식이 올바르지 않습니다.")
+        else:
+            st.caption(f"‘{d['name']}’ — {_preset_summary(d)}")
+            if st.button(f"‘{d['name']}’ 저장", key="save_uploaded_preset"):
+                presets_store.save(d["name"], d)
+                st.success("저장됨")
+                st.rerun()
 
 
+# ── 실행 탭: 라이브 영상 / 로그 / 발견 / 채팅 ──────────────
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
 # screencast 는 컴포지터가 이미 만든 프레임을 넘겨받는 방식이라 창을 강제로 다시 그리지
 # 않는다(= 헤드풀 창이 깜빡이지 않음). 단 '보이는(앞) 탭'만 프레임을 내므로, 에이전트가
@@ -907,60 +953,264 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 })();
 </script></body></html>"""
 
-
 # 라이브 뷰 표시 박스 — 16:9 고정(폭 가변 대신 합리적 상한으로 clamp).
-# st.iframe 에 넘기는 height 와 CSS 박스 높이를 '같은 값'으로 둬 넘침/겹침을 막는다.
 _LIVE_W, _LIVE_H = 818, 460   # 818/460 ≈ 1.778 (16:9)
 
 
-def render_live():
-    with st.container(border=True):
-        st.markdown(theme.panel_label("브라우저"), unsafe_allow_html=True)
-        # 중지는 설정 줄의 통합 '진단 시작/중지' 버튼에서만 담당(여기선 버튼 제거).
-        if ss.active_scan and ss.live_cdp_ws:
-            # 실시간 영상 — 16:9 고정 치수를 st.iframe 에 직접 넘긴다(레터박스·넘침 없음).
-            html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
-            src = "data:text/html;base64," + base64.b64encode(html.encode()).decode()
-            st.iframe(src, width=_LIVE_W, height=_LIVE_H)
-        elif ss.live_shot:
-            st.markdown(
-                f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-                f" background:#000; width:{_LIVE_W}px; height:{_LIVE_H}px; max-width:100%;"
-                f" margin:0 auto; overflow:hidden; display:flex; align-items:center;"
-                f" justify-content:center;'>"
-                f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
-                f" object-fit:contain;'/></div>", unsafe_allow_html=True)
-        else:
-            st.markdown(
-                f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-                f" background:{theme.CREAM}; width:{_LIVE_W}px; height:{_LIVE_H}px;"
-                f" max-width:100%; margin:0 auto; overflow:hidden; display:flex;"
-                f" flex-direction:column; align-items:center; justify-content:center;"
-                f" gap:6px; color:{theme.MUTE};'>"
-                f"<div style='font-size:12px;'>브라우저 대기 중</div></div>",
-                unsafe_allow_html=True)
+def _render_browser():
+    """실행 탭 '브라우저' 하위 탭 — 실시간 영상/스크린샷/대기 화면.
 
-        # 스텝 로그 — 토글(기본 접힘). key 로 폴링 rerun 에도 펼침 상태 보존.
-        if ss.steps:
-            _last = ss.steps[-1][1]
-            _sumry = f"진행 로그 · {len(ss.steps)}스텝 — 최근: {_last[:45]}"
-        else:
-            _sumry = "진행 로그 · 아직 없음"
-        if st.toggle(_sumry, key="log_open"):
-            st.markdown(theme.step_log(ss.steps), unsafe_allow_html=True)
-
-        # Burp 요청 수 — 토글 밖(항상 보임)
+    ★ 자동 갱신 프래그먼트 '밖'(main run)에서만 그린다. 1~3초마다 iframe 을 다시
+    그리면 WebSocket 이 끊겼다 붙으며 영상이 깜빡이므로, live_cdp_ws 가 바뀔 때
+    (= _tick 이 전체 rerun 을 걸 때)만 다시 그려진다.
+    """
+    if ss.active_scan and ss.live_cdp_ws:
+        html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
+        src = "data:text/html;base64," + base64.b64encode(html.encode()).decode()
+        st.iframe(src, width=_LIVE_W, height=_LIVE_H)
+    elif ss.live_shot:
         st.markdown(
-            f"<div style='display:flex; justify-content:space-between; font-size:11px;"
-            f" color:{theme.MUTE}; margin-top:6px;'>"
-            f"<span>Burp 트래픽</span><span style='font-family:monospace;'>"
-            f"요청 {ss.burp_count}</span></div>", unsafe_allow_html=True)
+            f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
+            f" background:#000; width:{_LIVE_W}px; height:{_LIVE_H}px; max-width:100%;"
+            f" margin:0 auto; overflow:hidden; display:flex; align-items:center;"
+            f" justify-content:center;'>"
+            f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
+            f" object-fit:contain;'/></div>", unsafe_allow_html=True)
+    else:
+        st.markdown(
+            f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
+            f" background:{theme.CREAM}; width:{_LIVE_W}px; height:{_LIVE_H}px;"
+            f" max-width:100%; margin:0 auto; overflow:hidden; display:flex;"
+            f" flex-direction:column; align-items:center; justify-content:center;"
+            f" gap:6px; color:{theme.MUTE};'>"
+            f"<div style='font-size:12px;'>브라우저 대기 중</div></div>",
+            unsafe_allow_html=True)
 
 
-# 판정별 아이콘 (결과 토글 라벨용)
+# 판정별 아이콘
 _VERDICT_ICON = {"취약": "🔴", "양호": "🟢", "추가확인": "🟡"}
 
 
+def _log_frag():
+    """진행 로그(프래그먼트) — theme.step_log 를 탭 안에 바로 표시."""
+    if ss.steps:
+        st.markdown(theme.step_log(ss.steps), unsafe_allow_html=True)
+    else:
+        st.caption("아직 진행 로그가 없어요. 진단을 시작하면 단계가 여기에 쌓입니다.")
+
+
+def _findings_frag():
+    """발견 사항(프래그먼트) — 취약·추가확인만 verdict_card 로(취약 먼저)."""
+    name_of = {it["code"]: it["name"] for it in ITEMS}
+    rows = [(c, r) for c, r in ss.results.items()
+            if r.get("verdict") in ("취약", "추가확인")]
+    if not rows:
+        st.caption("아직 발견한 취약점이 없어요.")
+        return
+    order = {"취약": 0, "추가확인": 1}
+    rows.sort(key=lambda cr: order.get(cr[1].get("verdict"), 2))
+    for code, r in rows:
+        st.markdown(theme.verdict_card(code, name_of.get(code, code), r),
+                    unsafe_allow_html=True)
+        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+
+
+def _steps_json() -> bytes:
+    """진행 로그(ss.steps)를 JSON 바이트로 직렬화한다(내려받기용)."""
+    payload = {"target": f"http://{ss.host}/",
+               "exported_at": datetime.now().isoformat(timespec="seconds"),
+               "steps": [list(s) for s in ss.steps]}
+    return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def _latest_gif_path():
+    """결과에 녹화 GIF(gif_path)가 있고 파일이 실제로 있으면 경로를 돌려준다(없으면 None).
+
+    agent_runner 가 아직 GIF 를 안 만들므로 지금은 None — 버튼 자리만 비활성으로 둔다.
+    """
+    for r in ss.results.values():
+        p = r.get("gif_path")
+        if p and os.path.exists(p):
+            return p
+    return None
+
+
+def _render_live_common():
+    """브라우저·로그·발견 하위 탭 아래 공통 줄 — 진행 JSON / 녹화 GIF / Burp 요청 수."""
+    st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
+    _stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    c1, c2, c3 = st.columns([1.3, 1.3, 1])
+    c1.download_button("⬇ 진행 기록 JSON", data=_steps_json(),
+                       file_name=f"wapt_steps_{_stamp}.json", mime="application/json",
+                       use_container_width=True, disabled=not ss.steps)
+    gif = _latest_gif_path()
+    if gif:
+        with open(gif, "rb") as f:
+            c2.download_button("⬇ 녹화 GIF", data=f.read(),
+                               file_name=os.path.basename(gif), mime="image/gif",
+                               use_container_width=True)
+    else:
+        c2.button("⬇ 녹화 GIF", use_container_width=True, disabled=True,
+                  help="녹화 GIF 는 아직 생성되지 않습니다(agent_runner 에서 켜면 표시).")
+    c3.markdown(
+        f"<div style='text-align:right; font-size:11px; color:{theme.MUTE};"
+        f" padding-top:9px;'>Burp 요청 "
+        f"<span style='font-family:monospace; color:{theme.INK};'>{ss.burp_count}</span>"
+        f"</div>", unsafe_allow_html=True)
+
+
+def _scan_state() -> str:
+    """현재 진단 상태 한 단어(대기/진단 중/중지 중/중지됨/오류/완료)."""
+    if ss.last_error and not ss.active_scan:
+        return "오류"
+    if ss.active_scan:
+        return "중지 중" if "중지" in (ss.current_action or "") else "진단 중"
+    if "중지됨" in (ss.current_action or ""):
+        return "중지됨"
+    if ss.results:
+        return "완료"
+    return "대기"
+
+
+_STATE_COLOR = {"진단 중": "#C8822E", "완료": "#6E7A4F", "오류": "#A8513C",
+                "중지 중": "#7A7066", "중지됨": "#7A7066", "대기": "#8C7F6E"}
+
+
+def _status_fragment():
+    """상태 줄(프래그먼트) — 상태·진행·취약 + 설정 요약 + 중지/지우기/진단 시작 버튼.
+
+    설정은 다른 탭에 있어 실행 중 안 보이므로, 대상·항목·강도·Burp 요약을 여기 꼭 둔다.
+    """
+    state = _scan_state()
+    col = _STATE_COLOR.get(state, theme.MUTE)
+    done = len(ss.results)
+    vuln = sum(1 for r in ss.results.values() if r.get("verdict") == "취약")
+    action = ss.current_action or "대기 중"
+
+    tgts = _all_targets()
+    cur_t = next((n for n, h in tgts.items() if h == ss.host), "직접 입력")
+    cur_t = cur_t.split(" (")[0]
+    item = "전체 항목" if ss.selected == _ALL_CODE else ss.selected
+    summary = (f"{cur_t} · {item} · {ss.intensity} · "
+               f"Burp {'켜짐' if ss.use_burp else '꺼짐'}")
+
+    with st.container(border=True):
+        st.markdown(
+            f"<div style='display:flex; gap:10px; align-items:center; flex-wrap:wrap;"
+            f" font-size:12px;'>"
+            f"<span style='background:{col}22; color:{col}; font-weight:700;"
+            f" padding:3px 11px; border-radius:20px;'>{state}</span>"
+            f"<span style='color:{theme.INK};'>{action}</span>"
+            f"<span style='color:{theme.MUTE};'>· 진행 {done}/{len(ITEMS)}</span>"
+            f"<span style='color:{theme.VULN}; font-weight:600;'>· 취약 {vuln}</span>"
+            f"</div>", unsafe_allow_html=True)
+        c = st.columns([5, 1.2, 1.2, 1.5])
+        c[0].markdown(
+            f"<div style='font-size:12px; color:{theme.MUTE}; padding-top:9px;'>"
+            f"{summary}</div>", unsafe_allow_html=True)
+        if c[1].button("중지", use_container_width=True, disabled=not ss.active_scan,
+                       help="진단 중지(협조적 — 브라우저를 닫아 다음 가능 지점에서 멈춤)"):
+            scan_store.request_stop(ss.active_scan)
+            ss.scan_queue = []
+            ss.current_action = "진단 중지 중…"
+            st.rerun(scope="app")
+        if c[2].button("지우기", use_container_width=True,
+                       help="대화 기록·진행 로그 비우기(진단 결과는 유지)"):
+            ss.messages = []
+            ss.steps = []
+            st.rerun(scope="app")
+        if c[3].button("진단 시작", type="primary", use_container_width=True,
+                       disabled=bool(ss.active_scan), help="현재 설정으로 진단 시작"):
+            _start_scan_from_compose()
+            st.rerun(scope="app")
+
+
+# 첨부 허용 확장자 — 이미지뿐 아니라 pdf·문서·md·json 등 웬만한 것.
+_UPLOAD_TYPES = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg",
+                 "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "hwp",
+                 "md", "txt", "json", "csv", "xml", "html", "log", "har",
+                 "py", "js", "ts", "yaml", "yml", "ini", "conf", "zip"]
+_IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def _chat_history_frag():
+    """대화 기록(프래그먼트) — 응답 대기 중에만 run_every 로 갱신(sync 는 poller 담당)."""
+    with st.container(height=360, border=False):
+        if not ss.messages:
+            st.caption("대화가 비어 있어요. 아래 입력창에 지시하거나 결과를 물어보세요 "
+                       "(예: SI 진단해줘 / SI 결과 알려줘).")
+        for m in ss.messages[-30:]:
+            with st.chat_message(m["role"]):
+                st.markdown(m["content"])
+
+
+def _render_chat_input():
+    """채팅 입력(main run) — 응답 생성 중엔 입력창 대신 '생성 중…' + 중지 버튼."""
+    if ss.get("chat_active"):
+        with st.container(border=True):
+            cc1, cc2 = st.columns([5, 1])
+            cc1.markdown(f"<div style='padding-top:8px; color:{theme.MUTE};'>"
+                         f"답변 생성 중…</div>", unsafe_allow_html=True)
+            if cc2.button("⏹", use_container_width=True, help="응답 중지"):
+                j = _chat_jobs.get(ss.chat_active)
+                if j:
+                    j["stop"] = True                   # 다음 라운드에 스레드도 중단
+                _chat_jobs.pop(ss.chat_active, None)    # 결과 폐기 → UI 즉시 중지
+                ss.messages.append({"role": "assistant", "content": "(중지됨)"})
+                ss.chat_active = None
+                st.rerun()
+        return
+    ci = st.chat_input("에이전트에게 지시하거나 결과를 물어보세요 "
+                       "(예: SI 진단해줘 / SI 결과 알려줘)",
+                       accept_file="multiple", file_type=_UPLOAD_TYPES)
+    if ci:
+        _submit_chat(getattr(ci, "text", "") or "", getattr(ci, "files", None))
+        st.rerun()
+
+
+def _render_run_tab():
+    """실행 탭 — 상태 줄 + 좌(채팅) · 우(브라우저/진행 로그/발견 사항) 2:3 배치."""
+    st.fragment(_status_fragment,
+                run_every=(1.0 if ss.active_scan else None), key="wapt_status")()
+    st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
+
+    left, right = st.columns([2, 3], gap="medium")
+    with left:
+        st.markdown(theme.panel_label(f"채팅 ({len(ss.messages)})"), unsafe_allow_html=True)
+        with st.container(border=True):
+            st.fragment(_chat_history_frag,
+                        run_every=(0.8 if ss.get("chat_active") else None),
+                        key="wapt_chat_hist")()
+            _render_chat_input()
+    with right:
+        sub = st.tabs(["브라우저", "진행 로그", "발견 사항"])
+        with sub[0]:
+            _render_browser()                       # ★ main run (영상 깜빡임 방지)
+        with sub[1]:
+            st.fragment(_log_frag,
+                        run_every=(1.0 if ss.active_scan else None), key="wapt_log")()
+        with sub[2]:
+            st.fragment(_findings_frag,
+                        run_every=(1.0 if ss.active_scan else None), key="wapt_find")()
+        _render_live_common()
+
+
+def render_scan_page():
+    """진단 페이지 = 탭 5개."""
+    tabs = st.tabs(["실행", "진단 설정", "브라우저·Burp", "모델·API", "설정 저장·불러오기"])
+    with tabs[0]:
+        _render_run_tab()
+    with tabs[1]:
+        _render_settings_tab()
+    with tabs[2]:
+        _render_browser_burp_tab()
+    with tabs[3]:
+        _render_model_api_tab()
+    with tabs[4]:
+        _render_presets_tab()
+
+
+# ── 결과 내보내기(JSON·CSV·Markdown) ───────────────────────
 def _result_rows() -> list[dict]:
     """ss.results 를 코드·명칭이 붙은 행 목록으로 만든다(취약→추가확인→양호 순)."""
     name_of = {it["code"]: it["name"] for it in ITEMS}
@@ -1447,24 +1697,7 @@ def render_files_page():
             _row(f, "exports")
 
 
-# 첨부 허용 확장자 — 이미지뿐 아니라 pdf·문서·md·json 등 웬만한 것.
-_UPLOAD_TYPES = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg",
-                 "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "hwp",
-                 "md", "txt", "json", "csv", "xml", "html", "log", "har",
-                 "py", "js", "ts", "yaml", "yml", "ini", "conf", "zip"]
-_IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
-
-
-def render_chat_history():
-    """대화 기록(메시지 목록)만 표시한다. 입력은 render_composer 의 폼에서 받는다."""
-    if ss.messages:
-        with st.container(border=True):
-            st.markdown(theme.panel_label("콘솔"), unsafe_allow_html=True)
-            for m in ss.messages[-8:]:
-                with st.chat_message(m["role"]):
-                    st.markdown(m["content"])
-
-
+# ── 채팅 전송·백그라운드 처리 ─────────────────────────────
 def _attach_kind(name: str) -> str:
     low = name.lower()
     if low.endswith((".json", ".csv")):
@@ -1537,38 +1770,20 @@ if ss.get("_pending_page"):
     ss.page = ss._pending_page
     ss.page_nav = ss._pending_page
     del ss["_pending_page"]
+
 render_sidebar()
-render_header()
+render_poller()   # 숨은 백그라운드 폴링(페이지 무관 — 결과·파일 페이지에서도 진단 진행/연쇄)
+
 if ss.last_error and not ss.active_scan:
     with st.container():
         st.error(f"진단 오류: {ss.last_error}")
         if st.button("오류 닫기"):
             ss.last_error = None
             st.rerun()
+
 if ss.page == "결과":
     render_results_page()
 elif ss.page == "파일":
     render_files_page()
 else:
-    # 위: 브라우저(라이브 뷰) / 아래: 제어+대화기록+채팅 입력을 한 박스(render_composer).
-    render_live()
-    st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
-    render_composer()
-
-
-# ── 채팅 대기열 자동 연쇄: 진행 중이 아니고 대기 항목이 있으면 다음 항목 시작 ──
-if not ss.active_scan and ss.get("scan_queue"):
-    _next = ss.scan_queue.pop(0)
-    _begin_item_scan(_next)
-    st.rerun()
-
-# ── 백그라운드 채팅 처리 중이면 짧게 폴링(응답 도착/중지 반영) ──
-if ss.get("chat_active"):
-    time.sleep(0.5)
-    st.rerun()
-
-# ── 백그라운드 진단이 도는 동안 짧은 주기로 폴링(라이브 갱신) ──
-# 영상(screencast) 중엔 rerun 이 iframe 을 흔들지 않게 주기를 늘린다(영상은 자체 갱신).
-if ss.active_scan:
-    time.sleep(3.0 if ss.live_cdp_ws else 1.0)
-    st.rerun()
+    render_scan_page()
