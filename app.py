@@ -37,7 +37,6 @@ import config
 import model_config
 import crawler
 import report_fill
-import presets_store
 from jutonggi import load_items
 
 st.set_page_config(page_title="WAPT Console", layout="wide")
@@ -276,26 +275,10 @@ def _render_usage(s):
 
 # 진단 대상 프리셋 (사용자/관리자 사이트)
 # TODO(범용화): 이 고정 IP 와 scan_prompt._AUTHORIZATION 의 'JM Collection' 문구는
-#   '엔게이지먼트(진단 대상) 설정'이다. 저장 묶음(presets_store)으로 분리 중 —
-#   저장한 묶음의 host 도 아래 _all_targets() 가 대상 선택지에 함께 올린다.
+#   '엔게이지먼트(진단 대상) 설정'이다. 추후 설정 파일/입력으로 분리해 제품에서 떼어낸다.
 TARGETS = {"사용자 사이트": "54.116.236.139",
            "관리자 사이트": "3.37.85.177",
            "직접 입력": None}
-
-
-def _all_targets() -> dict:
-    """기본 대상 2개 + 저장한 설정 묶음의 host 를 합친 '대상 선택지' dict.
-
-    순서: 기본 2개 → 저장 묶음 host → '직접 입력'(센티넬 None, 항상 맨 끝).
-    """
-    out = {"사용자 사이트": "54.116.236.139", "관리자 사이트": "3.37.85.177"}
-    for p in presets_store.list_presets():
-        h = (p.get("host") or "").strip()
-        if h and h not in out.values():
-            label = f"{p.get('name') or h} ({h})"
-            out[label] = h
-    out["직접 입력"] = None
-    return out
 
 
 def scan_options() -> dict:
@@ -769,10 +752,10 @@ def render_poller():
     st.fragment(_poller, run_every=every, key="wapt_poller")()
 
 
-# ── 진단 페이지: 탭 내용들 ─────────────────────────────────
-def _render_settings_tab():
+# ── 진단 페이지: 접이식 설정 패널들 ─────────────────────────
+def _render_settings_panel():
     """진단 설정 — 대상·환경·항목·범위·강도·상한·로그인(예전 칩 팝오버+고급 패널을 한곳에)."""
-    tgts = _all_targets()
+    tgts = TARGETS
     tnames = list(tgts)
     cur_t = next((n for n, h in tgts.items() if h == ss.host), "직접 입력")
     tsel = st.radio("대상", tnames, index=tnames.index(cur_t), horizontal=True)
@@ -822,7 +805,7 @@ def _render_settings_tab():
                    "않습니다. 입력값은 LLM 에 전달됩니다.")
 
 
-def _render_browser_burp_tab():
+def _render_browser_burp_panel():
     """브라우저·Burp — Burp 경유 토글 + 현재 프록시 주소 + 사이트 크롤."""
     ss.use_burp = st.toggle("Burp 프록시 경유", ss.use_burp,
                             help="켜면 진단 트래픽이 Burp 를 거칩니다(캡처·증적용).")
@@ -858,72 +841,7 @@ def _render_model_footer():
             _render_usage(s)
 
 
-def _preset_summary(p: dict) -> str:
-    """저장 묶음 한 줄 요약."""
-    item = "전체" if p.get("selected") == _ALL_CODE else (p.get("selected") or "?")
-    bits = [p.get("host", "?"), p.get("env", ""), item, p.get("intensity", ""),
-            "Burp " + ("켜짐" if p.get("use_burp") else "꺼짐")]
-    if p.get("login_id"):
-        bits.append(f"계정 {p['login_id']}")
-    return " · ".join(b for b in bits if b)
-
-
-def _render_presets_tab():
-    """설정 저장/불러오기 — 현재 '진단 설정'을 이름 붙여 저장·불러오기·삭제·파일 교환."""
-    st.caption("자주 쓰는 ‘진단 설정’ 한 벌을 이름 붙여 저장하고, 골라서 불러옵니다. "
-               "비밀번호는 저장되지 않습니다.")
-
-    c1, c2 = st.columns([3, 1])
-    nm = c1.text_input("묶음 이름", key="preset_name",
-                       placeholder="예: 사용자사이트-중간-로그인")
-    if c2.button("현재 설정 저장", use_container_width=True, type="primary"):
-        if nm.strip():
-            presets_store.save(nm.strip(), presets_store.collect(ss))
-            st.success(f"‘{nm.strip()}’ 저장됨")
-            st.rerun()
-        else:
-            st.warning("묶음 이름을 입력하세요.")
-
-    _hr("12px 0")
-    items = presets_store.list_presets()
-    if not items:
-        st.caption("저장된 설정 묶음이 없습니다. 위에서 현재 설정을 저장해 보세요.")
-    else:
-        names = [p["name"] for p in items]
-        sel = st.selectbox("저장된 묶음", names, key="preset_select")
-        p = next((x for x in items if x["name"] == sel), None)
-        if p:
-            st.caption(_preset_summary(p))
-            b1, b2, b3 = st.columns(3)
-            if b1.button("불러오기", type="primary", use_container_width=True):
-                presets_store.apply_to(ss, p)
-                st.success(f"‘{sel}’ 설정을 불러왔습니다.")
-                st.rerun()
-            b2.download_button("JSON 내려받기", data=presets_store.to_bytes(p),
-                               file_name=f"preset_{presets_store._safe_name(sel)}.json",
-                               mime="application/json", use_container_width=True)
-            with b3.popover("삭제", use_container_width=True):
-                st.caption(f"‘{sel}’ 묶음을 삭제합니다.")
-                if st.button("삭제 확정", type="primary", key="del_preset",
-                             use_container_width=True):
-                    presets_store.delete(sel)
-                    st.rerun()
-
-    _hr("12px 0")
-    up = st.file_uploader("설정 묶음 JSON 올리기", type=["json"], key="preset_upload")
-    if up is not None:
-        d = presets_store.from_bytes(up.getvalue())
-        if not d:
-            st.error("JSON 형식이 올바르지 않습니다.")
-        else:
-            st.caption(f"‘{d['name']}’ — {_preset_summary(d)}")
-            if st.button(f"‘{d['name']}’ 저장", key="save_uploaded_preset"):
-                presets_store.save(d["name"], d)
-                st.success("저장됨")
-                st.rerun()
-
-
-# ── 실행 탭: 라이브 영상 / 로그 / 발견 / 채팅 ──────────────
+# ── 실행(홈): 라이브 영상 / 로그 / 발견 / 채팅 ──────────────
 # 실시간 영상: 브라우저가 크롬 CDP ws 에 직접 붙어 Page.startScreencast 로 프레임을 받는다.
 # screencast 는 컴포지터가 이미 만든 프레임을 넘겨받는 방식이라 창을 강제로 다시 그리지
 # 않는다(= 헤드풀 창이 깜빡이지 않음). 단 '보이는(앞) 탭'만 프레임을 내므로, 에이전트가
@@ -1113,8 +1031,7 @@ def _status_fragment():
     vuln = sum(1 for r in ss.results.values() if r.get("verdict") == "취약")
     action = ss.current_action or "대기 중"
 
-    tgts = _all_targets()
-    cur_t = next((n for n, h in tgts.items() if h == ss.host), "직접 입력")
+    cur_t = next((n for n, h in TARGETS.items() if h == ss.host), "직접 입력")
     cur_t = cur_t.split(" (")[0]
     item = "전체 항목" if ss.selected == _ALL_CODE else ss.selected
     summary = (f"{cur_t} · {item} · {ss.intensity} · "
@@ -1194,10 +1111,22 @@ def _render_chat_input():
         st.rerun()
 
 
-def _render_run_tab():
-    """실행 탭 — 상태 줄 + 좌(채팅) · 우(브라우저/진행 로그/발견 사항) 2:3 배치."""
+def render_scan_page():
+    """진단(홈) 화면 — 상단 탭 없이 한 화면. 상태 줄 + 접이식 설정 바 2개 +
+    좌(채팅) · 우(브라우저/진행 로그/발견 사항) 2:3 배치.
+
+    설정은 접이식(expander)으로 두되, 펼치면 '고정 높이 스크롤 박스'에 담아
+    홈이 아래로 길게 늘어나지 않고 그 안에서 스크롤로 내려 보게 한다.
+    """
     st.fragment(_status_fragment,
                 run_every=(1.0 if ss.active_scan else None), key="wapt_status")()
+
+    with st.expander("⚙ 진단 설정", expanded=False):
+        with st.container(height=380):      # 펼쳐도 홈이 안 길어지게 — 고정 높이 스크롤
+            _render_settings_panel()
+    with st.expander("🌐 브라우저·Burp", expanded=False):
+        with st.container(height=320):
+            _render_browser_burp_panel()
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
     left, right = st.columns([2, 3], gap="medium")
@@ -1220,19 +1149,6 @@ def _render_run_tab():
             st.fragment(_findings_frag,
                         run_every=(1.0 if ss.active_scan else None), key="wapt_find")()
         _render_live_common()
-
-
-def render_scan_page():
-    """진단 페이지 = 탭 4개(모델·API 는 실행 탭 입력창 아래 모델 선택으로 이동)."""
-    tabs = st.tabs(["실행", "진단 설정", "브라우저·Burp", "설정 저장·불러오기"])
-    with tabs[0]:
-        _render_run_tab()
-    with tabs[1]:
-        _render_settings_tab()
-    with tabs[2]:
-        _render_browser_burp_tab()
-    with tabs[3]:
-        _render_presets_tab()
 
 
 # ── 결과 내보내기(JSON·CSV·Markdown) ───────────────────────
