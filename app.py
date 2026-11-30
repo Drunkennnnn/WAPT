@@ -24,6 +24,7 @@ import uuid
 from datetime import datetime
 
 import streamlit as st
+import streamlit.components.v1 as components
 from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
 
 import theme
@@ -897,34 +898,36 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 })();
 </script></body></html>"""
 
-# 라이브 뷰 표시 박스 — 16:9 고정(폭 가변 대신 합리적 상한으로 clamp).
-_LIVE_W, _LIVE_H = 818, 460   # 818/460 ≈ 1.778 (16:9)
+# 라이브 뷰(실시간 영상) 높이(px). 폭은 본문 전체(위 세 패널 합친 너비)에 꽉 차고,
+# 내부 영상은 object-fit:contain 으로 실제 크롬 화면(16:9) 비율을 그대로 유지한다.
+# 대기/스크린샷 화면은 aspect-ratio:16/9 로 폭에 맞춰 완전 반응형(항상 정확히 16:9).
+# 실시간 영상은 컴포넌트 특성상 높이가 고정이라, 흔한 본문폭에서 16:9 에 가까운 값으로 둔다.
+_LIVE_H = 620
 
 
 def _render_browser():
     """실행 탭 '브라우저' 하위 탭 — 실시간 영상/스크린샷/대기 화면.
 
-    ★ 자동 갱신 프래그먼트 '밖'(main run)에서만 그린다. 1~3초마다 iframe 을 다시
-    그리면 WebSocket 이 끊겼다 붙으며 영상이 깜빡이므로, live_cdp_ws 가 바뀔 때
-    (= _tick 이 전체 rerun 을 걸 때)만 다시 그려진다.
+    폭은 본문 전체(위 세 패널 합친 너비)에 꽉 차고, 비율은 실제 크롬 창(16:9)과 맞춘다.
+    ★ 자동 갱신 프래그먼트 '밖'(main run)에서만 그린다. 1~3초마다 다시 그리면 WebSocket 이
+    끊겼다 붙으며 영상이 깜빡이므로, live_cdp_ws 가 바뀔 때(= 전체 rerun)만 다시 그려진다.
     """
     if ss.active_scan and ss.live_cdp_ws:
+        # components.html 은 본문 폭에 꽉 차게 렌더된다(가로 = 위 세 패널 너비).
+        # 내부 <img object-fit:contain> 이 실제 화면(16:9)을 비율 그대로 레터박스.
         html = _VIDEO_TMPL.replace("__WS__", ss.live_cdp_ws).replace("__HOST__", ss.host)
-        src = "data:text/html;base64," + base64.b64encode(html.encode()).decode()
-        st.iframe(src, width=_LIVE_W, height=_LIVE_H)
+        components.html(html, height=_LIVE_H, scrolling=False)
     elif ss.live_shot:
         st.markdown(
-            f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-            f" background:#000; width:{_LIVE_W}px; height:{_LIVE_H}px; max-width:100%;"
-            f" margin:0 auto; overflow:hidden; display:flex; align-items:center;"
-            f" justify-content:center;'>"
+            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.BORDER};"
+            f" border-radius:10px; background:#000; overflow:hidden; display:flex;"
+            f" align-items:center; justify-content:center;'>"
             f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
             f" object-fit:contain;'/></div>", unsafe_allow_html=True)
     else:
         st.markdown(
-            f"<div style='border:1px solid {theme.BORDER}; border-radius:10px;"
-            f" background:{theme.CREAM}; width:{_LIVE_W}px; height:{_LIVE_H}px;"
-            f" max-width:100%; margin:0 auto; overflow:hidden; display:flex;"
+            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.BORDER};"
+            f" border-radius:10px; background:{theme.CREAM}; overflow:hidden; display:flex;"
             f" flex-direction:column; align-items:center; justify-content:center;"
             f" gap:6px; color:{theme.MUTE};'>"
             f"<div style='font-size:12px;'>브라우저 대기 중</div></div>",
@@ -1037,10 +1040,7 @@ def _status_fragment():
     summary = (f"{cur_t} · {item} · {ss.intensity} · "
                f"Burp {'켜짐' if ss.use_burp else '꺼짐'}")
 
-    # 바깥의 고정 높이 박스(render_scan_page)가 테두리를 그린다 → 여기선 내용만.
-    # 제목 줄(세 패널 높이선 맞춤용).
-    st.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
-                f" margin-bottom:8px;'>상태</div>", unsafe_allow_html=True)
+    # 제목('상태')과 테두리는 바깥(render_scan_page)이 그린다 → 여기선 스크롤 내용만.
     # 1/3 폭이라 세로로 쌓는다: 상태 pill + 동작 → 진행·취약 → 설정 요약 → 버튼 한 줄.
     st.markdown(
         f"<div style='display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
@@ -1060,7 +1060,7 @@ def _status_fragment():
         ss.scan_queue = []
         ss.current_action = "진단 중지 중…"
         st.rerun(scope="app")
-    if c[1].button("지우기", use_container_width=True,
+    if c[1].button("지움", use_container_width=True,
                    help="대화 기록·진행 로그 비우기(진단 결과는 유지)"):
         ss.messages = []
         ss.steps = []
@@ -1081,7 +1081,7 @@ _IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
 def _chat_history_frag():
     """대화 기록(프래그먼트) — 응답 대기 중에만 run_every 로 갱신(sync 는 poller 담당)."""
-    with st.container(height=360, border=False):
+    with st.container(height=200, border=False):   # 납작하게(라이브 뷰 아래)
         if not ss.messages:
             st.caption("대화가 비어 있어요. 아래 입력창에 지시하거나 결과를 물어보세요 "
                        "(예: SI 진단해줘 / SI 결과 알려줘).")
@@ -1114,33 +1114,40 @@ def _render_chat_input():
         st.rerun()
 
 
-# 상단 세 패널(상태·진단 설정·브라우저·Burp)의 '공통 고정 높이'.
-# 셋 다 같은 높이의 테두리 박스로 그리고, 내용이 넘치면 박스 안에서 스크롤한다
-# (높이를 똑같이 맞추고 긴 내용은 스크롤로 내려 본다).
-_TOP_PANEL_H = 320
+# 상단 세 패널의 '스크롤 영역' 공통 높이 — '상태' 패널 내용 높이에 맞춘 값.
+# 제목 줄은 이 스크롤 영역 '밖'(위)에 고정으로 두어 스크롤을 내려도 항상 보인다.
+# 긴 내용(진단 설정·브라우저·Burp)은 이 높이 안에서 스크롤로 내려 본다.
+_TOP_INNER_H = 150
+
+
+def _top_panel(title: str):
+    """상단 패널의 '제목(고정) + 스크롤 박스' 틀을 연다. with 블록 안에 내용을 그린다.
+
+    바깥 테두리 박스 안에 제목을 먼저(스크롤 밖) 두고, 내용은 고정 높이 스크롤 영역에.
+    → 세 패널 높이가 '상태' 높이로 같아지고, 제목은 스크롤해도 고정된다.
+    """
+    box = st.container(border=True)
+    box.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
+                 f" margin-bottom:6px;'>{title}</div>", unsafe_allow_html=True)
+    return box.container(height=_TOP_INNER_H)
 
 
 def render_scan_page():
     """진단(홈) 화면 — 상단 탭 없이 한 화면.
 
-    상태 · 진단 설정 · 브라우저·Burp 세 패널을 한 줄(1:1:1)에 '같은 고정 높이'로 두고,
-    내용이 넘치면 각 박스 안에서 스크롤한다(세 박스 높이가 항상 동일). 그 아래
-    좌(채팅) · 우(브라우저/진행 로그/발견 사항) 2:3 배치.
+    상태 · 진단 설정 · 브라우저·Burp 세 패널을 한 줄(1:1:1)에 '상태' 높이로 맞춰 두고
+    (제목은 고정, 넘치는 내용은 각 박스 안 스크롤), 그 아래 라이브 뷰(전체폭) → 채팅.
     """
     top = st.columns(3, gap="small")
     with top[0]:
-        with st.container(height=_TOP_PANEL_H, border=True):
+        with _top_panel("상태"):
             st.fragment(_status_fragment,
                         run_every=(1.0 if ss.active_scan else None), key="wapt_status")()
     with top[1]:
-        with st.container(height=_TOP_PANEL_H, border=True):
-            st.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
-                        f" margin-bottom:8px;'>⚙ 진단 설정</div>", unsafe_allow_html=True)
+        with _top_panel("⚙ 진단 설정"):
             _render_settings_panel()
     with top[2]:
-        with st.container(height=_TOP_PANEL_H, border=True):
-            st.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
-                        f" margin-bottom:8px;'>🌐 브라우저·Burp</div>", unsafe_allow_html=True)
+        with _top_panel("🌐 브라우저·Burp"):
             _render_browser_burp_panel()
     st.markdown("<div style='height:10px;'></div>", unsafe_allow_html=True)
 
