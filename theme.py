@@ -60,26 +60,34 @@ def css() -> str:
     border-radius:20px; }}
   .pill-off {{ background:{BEIGE}; color:{MUTE}; font-size:12px; padding:3px 10px;
     border-radius:20px; }}
-  /* 기본 버튼: 담백한 아웃라인(주황 남발 제거) */
+  /* 모든 버튼 '투명' + 아이콘 위주(배경·테두리 없음, hover 때만 옅은 베이지). */
   .stButton button, .stDownloadButton button, .stFormSubmitButton button {{
-    background:{CARD} !important; color:{INK} !important;
-    border:1px solid {BORDER} !important; border-radius:8px !important;
+    background:transparent !important; color:{INK} !important;
+    border:1px solid transparent !important; border-radius:8px !important;
     font-weight:600 !important; box-shadow:none !important; transition:background .12s; }}
   .stButton button *, .stDownloadButton button *, .stFormSubmitButton button * {{
     color:{INK} !important; }}
   .stButton button:hover:enabled, .stDownloadButton button:hover:enabled,
   .stFormSubmitButton button:hover:enabled {{ background:{BEIGE} !important; }}
-  /* 강조 버튼(type="primary")만 캐러멜 — 진단 시작·전송 등 핵심 액션 */
+  /* 아이콘 버튼의 Material 아이콘은 조금 크게(단색, 텍스트색을 따라감) */
+  .stButton button [data-testid="stIconMaterial"],
+  .stDownloadButton button [data-testid="stIconMaterial"],
+  .stFormSubmitButton button [data-testid="stIconMaterial"] {{ font-size:20px !important; }}
+  /* 강조 버튼(type="primary", 예: 시작) — 투명 배경 + 캐러멜 아이콘 */
   .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {{
-    background:{BTN} !important; color:#fff !important; border:none !important; }}
+    background:transparent !important; color:{BTN} !important; border:1px solid transparent !important; }}
   .stButton button[kind="primary"] *, .stFormSubmitButton button[kind="primary"] * {{
-    color:#fff !important; }}
+    color:{BTN} !important; }}
   .stButton button[kind="primary"]:hover:enabled,
-  .stFormSubmitButton button[kind="primary"]:hover:enabled {{ background:{BTN_D} !important; }}
-  /* 비활성은 확실히 연하게 */
-  .stButton button:disabled, .stFormSubmitButton button:disabled {{
-    background:{BEIGE} !important; cursor:not-allowed; }}
-  .stButton button:disabled * {{ color:{MUTE} !important; }}
+  .stFormSubmitButton button[kind="primary"]:hover:enabled {{ background:{BEIGE} !important; }}
+  /* 비활성 — 투명 배경 + 흐린 아이콘 */
+  .stButton button:disabled, .stDownloadButton button:disabled,
+  .stFormSubmitButton button:disabled {{ background:transparent !important; cursor:not-allowed; }}
+  .stButton button:disabled *, .stDownloadButton button:disabled * {{ color:{MUTE} !important; }}
+  /* 사이드바 활성 네비(진단/결과/파일 중 현재)는 예외로 캐러멜 채움 유지 */
+  [data-testid="stSidebar"] .stButton button[kind="primary"] {{
+    background:{BTN} !important; color:#fff !important; }}
+  [data-testid="stSidebar"] .stButton button[kind="primary"] * {{ color:#fff !important; }}
   /* 패널(st.container(border=True)) — 안 배경을 페이지보다 진하게({PANEL_BG}) + 굵은(4px)
      진한 테두리로 '안(패널)과 밖(페이지)' 색을 확실히 구분. 모든 페이지 공통.
      ※ Streamlit 1.67 은 테두리를 stVerticalBlock 이 그리는데 '테두리 있는 컨테이너'만

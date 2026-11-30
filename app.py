@@ -623,7 +623,7 @@ def render_crawl():
     """
     _has_login = bool(ss.login_id and ss.login_pw)
     _crawl_label = "사이트 크롤 (로그인 후)" if _has_login else "사이트 크롤 (URL 수집)"
-    if st.button(_crawl_label, use_container_width=True):
+    if st.button(":material/travel_explore:", use_container_width=True, help=_crawl_label):
         proxy = config.get_settings().burp_proxy if ss.use_burp else None
         login = ({"id": ss.login_id, "pw": ss.login_pw, "url": ss.login_url}
                  if _has_login else None)
@@ -643,7 +643,7 @@ def render_crawl():
     if ss.crawled_urls:
         with st.expander(f"수집 페이지 {len(ss.crawled_urls)}개"):
             st.caption("  \n".join(ss.crawled_urls[:60]))
-        if st.button("수집 목록 비우기", use_container_width=True):
+        if st.button(":material/delete:", use_container_width=True, help="수집 목록 비우기"):
             ss.crawled_urls = []
             st.rerun()
 
@@ -847,7 +847,8 @@ def _render_model_footer():
     if sel != s.llm_model:
         model_config.apply_runtime(model=sel)
         st.rerun()
-    with c2.popover("⚙", use_container_width=True, help="API 키 · 모델 목록 · 사용량"):
+    with c2.popover(":material/settings:", use_container_width=True,
+                    help="API 키 · 모델 목록 · 사용량"):
         with st.container(height=360):
             _render_model_panel(s, show_select=False)
             _hr("10px 0")
@@ -1014,18 +1015,18 @@ def _status_fragment():
         f"<div style='font-size:11px; color:{theme.MUTE}; margin:4px 0 8px;'>"
         f"{summary}</div>", unsafe_allow_html=True)
     c = st.columns(3, gap="small")
-    if c[0].button("중지", use_container_width=True, disabled=not ss.active_scan,
+    if c[0].button(":material/pause:", use_container_width=True, disabled=not ss.active_scan,
                    help="진단 중지(협조적 — 브라우저를 닫아 다음 가능 지점에서 멈춤)"):
         scan_store.request_stop(ss.active_scan)
         ss.scan_queue = []
         ss.current_action = "진단 중지 중…"
         st.rerun(scope="app")
-    if c[1].button("지움", use_container_width=True,
+    if c[1].button(":material/delete_sweep:", use_container_width=True,
                    help="대화 기록·진행 로그 비우기(진단 결과는 유지)"):
         ss.messages = []
         ss.steps = []
         st.rerun(scope="app")
-    if c[2].button("시작", type="primary", use_container_width=True,
+    if c[2].button(":material/play_arrow:", type="primary", use_container_width=True,
                    disabled=bool(ss.active_scan), help="현재 설정으로 진단 시작"):
         _start_scan_from_compose()
         st.rerun(scope="app")
@@ -1057,7 +1058,7 @@ def _render_chat_input():
             cc1, cc2 = st.columns([5, 1])
             cc1.markdown(f"<div style='padding-top:8px; color:{theme.MUTE};'>"
                          f"답변 생성 중…</div>", unsafe_allow_html=True)
-            if cc2.button("⏹", use_container_width=True, help="응답 중지"):
+            if cc2.button(":material/stop:", use_container_width=True, help="응답 중지"):
                 j = _chat_jobs.get(ss.chat_active)
                 if j:
                     j["stop"] = True                   # 다음 라운드에 스레드도 중단
@@ -1457,27 +1458,28 @@ def render_results_page():
         k[4].markdown(theme.kpi("진행", f"{done} / {len(ITEMS)}"), unsafe_allow_html=True)
         st.markdown("<div style='height:6px;'></div>", unsafe_allow_html=True)
 
-        # 결과 내보내기(JSON·CSV·Markdown) — 토큰 없이 ss.results 직렬화만 수행
+        # 결과 내보내기 — 다운로드 아이콘 팝오버 하나로 묶고, 형식마다 확장자 아이콘으로 선택.
         _stamp = datetime.now().strftime("%Y%m%d_%H%M")
-        d1, d2, d3, d4, _sp = st.columns([1, 1, 1, 1, 1.4])
-        d1.download_button("⬇ JSON 내보내기", data=_results_json(),
-                           file_name=f"wapt_results_{_stamp}.json",
-                           mime="application/json",
-                           use_container_width=True, disabled=(done == 0))
-        d2.download_button("⬇ CSV 내보내기", data=_results_csv(),
-                           file_name=f"wapt_results_{_stamp}.csv",
-                           mime="text/csv",
-                           use_container_width=True, disabled=(done == 0))
-        d3.download_button("⬇ Markdown 내보내기", data=_results_md(),
-                           file_name=f"wapt_results_{_stamp}.md",
-                           mime="text/markdown",
-                           use_container_width=True, disabled=(done == 0))
+        _EXPORT = {  # 형식 → (바이트 생성 함수, 확장자, MIME, 확장자 아이콘)
+            "JSON": (_results_json, "json", "application/json", "data_object"),
+            "CSV": (_results_csv, "csv", "text/csv", "table_view"),
+            "Markdown": (_results_md, "md", "text/markdown", "markdown")}
+        e1, e2, _sp = st.columns([0.7, 0.7, 3.6])
+        with e1.popover(":material/download:", use_container_width=True,
+                        disabled=(done == 0), help="결과 내보내기"):
+            st.caption("내보낼 형식을 고르세요.")
+            for _label, (_gen, _ext, _mime, _icon) in _EXPORT.items():
+                st.download_button(f":material/{_icon}: {_label}",
+                                   data=(_gen() if done else b""),
+                                   file_name=f"wapt_results_{_stamp}.{_ext}", mime=_mime,
+                                   use_container_width=True, key=f"exp_{_ext}",
+                                   disabled=(done == 0))
         # 전체 기록 삭제 — 되돌릴 수 없어 팝오버에서 한 번 더 확인
-        with d4.popover("🗑 기록 전체 삭제", use_container_width=True,
-                        disabled=(done == 0)):
+        with e2.popover(":material/delete_forever:", use_container_width=True,
+                        disabled=(done == 0), help="진단 기록 전체 삭제"):
             st.caption("저장된 진단 기록을 '전부' 삭제합니다. 되돌릴 수 없습니다.")
-            if st.button("전체 삭제 확정", type="primary", use_container_width=True,
-                         key="confirm_clear_all"):
+            if st.button(":material/delete_forever:", type="primary", use_container_width=True,
+                         key="confirm_clear_all", help="전체 삭제 확정"):
                 _clear_all_results()
                 st.rerun()
 
@@ -1574,17 +1576,39 @@ def render_results_page():
 
                 # 항목별 액션: 재진단 / 삭제
                 st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
-                a1, a2, _a = st.columns([1, 1, 3])
-                if a1.button("🔁 이 항목 재진단", key=f"rescan_{code}",
-                             use_container_width=True, disabled=bool(ss.active_scan)):
+                a1, a2, _a = st.columns([0.6, 0.6, 4])
+                if a1.button(":material/refresh:", key=f"rescan_{code}",
+                             use_container_width=True, disabled=bool(ss.active_scan),
+                             help="이 항목 재진단"):
                     if _begin_item_scan(code, goto_live=True):
                         st.rerun()
-                with a2.popover("🗑 이 항목 삭제", use_container_width=True):
+                with a2.popover(":material/delete:", use_container_width=True,
+                                help="이 항목 결과 삭제"):
                     st.caption(f"[{code}] 결과를 삭제합니다. 다시 점검하면 복구됩니다.")
-                    if st.button("삭제 확정", type="primary", use_container_width=True,
-                                 key=f"del_{code}"):
+                    if st.button(":material/delete_forever:", type="primary",
+                                 use_container_width=True, key=f"del_{code}", help="삭제 확정"):
                         _delete_result(code)
                         st.rerun()
+
+
+# 확장자 → Material 아이콘(단색) — VS Code material theme 처럼 파일 유형을 아이콘으로.
+_EXT_ICON = {
+    "json": "data_object", "csv": "table_view", "md": "markdown", "markdown": "markdown",
+    "txt": "description", "doc": "description", "docx": "description", "hwp": "description",
+    "pdf": "picture_as_pdf", "xls": "grid_on", "xlsx": "grid_on",
+    "ppt": "slideshow", "pptx": "slideshow",
+    "png": "image", "jpg": "image", "jpeg": "image", "gif": "image",
+    "webp": "image", "bmp": "image", "svg": "image",
+    "html": "html", "js": "javascript", "ts": "code", "py": "code", "xml": "code",
+    "zip": "folder_zip", "har": "description", "log": "description",
+    "yaml": "description", "yml": "description", "ini": "description", "conf": "description",
+}
+
+
+def _file_icon(name: str) -> str:
+    """파일명 확장자에 맞는 Material 아이콘 이름(없으면 일반 문서)."""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return _EXT_ICON.get(ext, "draft")
 
 
 def render_files_page():
@@ -1592,12 +1616,14 @@ def render_files_page():
     def _row(f, kind):
         c1, c2, c3 = st.columns([4, 1, 1])
         c1.markdown(
-            f"**{f['name']}**  \n<span style='color:{theme.MUTE}; font-size:11px;'>"
+            f":material/{_file_icon(f['name'])}: **{f['name']}**  \n"
+            f"<span style='color:{theme.MUTE}; font-size:11px;'>"
             f"{file_store.human_size(f['size'])}</span>", unsafe_allow_html=True)
-        c2.download_button("다운로드", data=file_store.read(f["path"]),
+        c2.download_button(":material/download:", data=file_store.read(f["path"]),
                            file_name=f["name"], use_container_width=True,
-                           key=f"dl_{kind}_{f['name']}")
-        if c3.button("삭제", key=f"del_{kind}_{f['name']}", use_container_width=True):
+                           key=f"dl_{kind}_{f['name']}", help="다운로드")
+        if c3.button(":material/delete:", key=f"del_{kind}_{f['name']}",
+                     use_container_width=True, help="삭제"):
             file_store.delete(f["path"])
             st.rerun()
         if kind == "uploads" and file_store.is_image(f["name"]):
@@ -1617,11 +1643,13 @@ def render_files_page():
             done = len(ss.results)
             st.caption("진단 결과를 파일로 생성해 보관합니다.")
             _stamp = datetime.now().strftime("%Y%m%d_%H%M")
-            g1, g2, _sp = st.columns([1, 1, 2])
-            if g1.button("결과 JSON 생성", use_container_width=True, disabled=(done == 0)):
+            g1, g2, _sp = st.columns([0.7, 0.7, 3])
+            if g1.button(":material/data_object:", use_container_width=True,
+                         disabled=(done == 0), help="결과 JSON 파일 생성"):
                 file_store.save("exports", f"wapt_results_{_stamp}.json", _results_json())
                 st.rerun()
-            if g2.button("결과 CSV 생성", use_container_width=True, disabled=(done == 0)):
+            if g2.button(":material/table_view:", use_container_width=True,
+                         disabled=(done == 0), help="결과 CSV 파일 생성"):
                 file_store.save("exports", f"wapt_results_{_stamp}.csv", _results_csv())
                 st.rerun()
             exs = file_store.list_files("exports")
@@ -1710,7 +1738,7 @@ render_poller()   # 숨은 백그라운드 폴링(페이지 무관 — 결과·�
 if ss.last_error and not ss.active_scan:
     with st.container():
         st.error(f"진단 오류: {ss.last_error}")
-        if st.button("오류 닫기"):
+        if st.button(":material/close:", help="오류 닫기"):
             ss.last_error = None
             st.rerun()
 
