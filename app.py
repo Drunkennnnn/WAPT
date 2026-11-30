@@ -1633,9 +1633,12 @@ def render_results_page():
                                 st.caption(f"근거: {ev['evidence']}")
                             cq, cs = st.columns(2)
                             cq.caption("요청 (Request)")
-                            cq.code(ev.get("request") or "(캡처 없음)", language="http")
+                            # 긴 원문은 고정 높이 + 스크롤로(아래로 끝없이 늘어나지 않게).
+                            cq.code(ev.get("request") or "(캡처 없음)", language="http",
+                                    height=320)
                             cs.caption("응답 (Response)")
-                            cs.code(ev.get("response") or "(캡처 없음)", language="http")
+                            cs.code(ev.get("response") or "(캡처 없음)", language="http",
+                                    height=320)
 
                 # 항목별 액션: 재진단 / 삭제
                 st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
