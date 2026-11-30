@@ -22,6 +22,7 @@ from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ct
 
 import theme
 import agent_runner
+import scan_parse
 import chat_agent
 import scan_store
 import state_store
@@ -254,7 +255,7 @@ def _render_usage(s):
 
 
 # 진단 대상 프리셋 (사용자/관리자 사이트)
-# TODO(범용화): 이 고정 IP 와 agent_runner._AUTHORIZATION 의 'JM Collection' 문구는
+# TODO(범용화): 이 고정 IP 와 scan_prompt._AUTHORIZATION 의 'JM Collection' 문구는
 #   '엔게이지먼트(진단 대상) 설정'이다. 추후 설정 파일/입력으로 분리해 제품에서 떼어낸다.
 TARGETS = {"사용자 사이트": "54.116.236.139",
            "관리자 사이트": "3.37.85.177",
@@ -1225,7 +1226,7 @@ def render_results_page():
                 st.markdown("**근거(종합)**")
                 st.markdown(_plain_evidence(r["evidence"]))
                 # 조치 표시 폴백 — 옛 기록의 '(조치 권고 없음)'·공란도 주통기 근거로 채운다.
-                _rem = agent_runner._remediation_for(code, r.get("remediation", ""))
+                _rem = scan_parse.remediation_for(code, r.get("remediation", ""))
                 st.markdown(f"**조치** {_md_safe(_rem)}")
 
                 # 원문 증적: 결정적 체크가 캡처한 '실제 요청/응답'(모델 자기보고 검증용)
