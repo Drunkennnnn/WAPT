@@ -14,7 +14,9 @@ import math
 CREAM = "#FCFAF5"     # 페이지 바탕
 BEIGE = "#F4EEE4"     # 패널 / 보조 서피스
 CARD = "#FFFFFF"      # 안쪽 카드
-BORDER = "#E7DFD2"    # 헤어라인
+BORDER = "#E7DFD2"    # 헤어라인(가는 선)
+PANEL_BORDER = "#A6916A"  # 패널 테두리 — 진한 톤(배경과 확실히 대비)
+PANEL_BG = "#F3ECDD"  # 패널 '안' 배경 — 연한 베이지(페이지 크림보다 살짝 진해 구분되되 은은)
 INK = "#3D2B1F"       # 본문(에스프레소)
 MUTE = "#8C7F6E"      # 보조 텍스트
 TAUPE = "#7A7066"     # 주 채움(알약)
@@ -46,8 +48,8 @@ def css() -> str:
   .stApp {{ background: {CREAM}; }}
   h1, h2, h3, h4, p, span, div, label {{ color: {INK}; }}
   /* 패널 라벨 (제어·라이브·결과 등) */
-  .panel-label {{ font-size: 12px; letter-spacing: .08em; color: {MUTE};
-    text-transform: uppercase; margin-bottom: 10px; font-weight: 600; }}
+  .panel-label {{ font-size: 13px; letter-spacing: .06em; color: {CARAMEL};
+    text-transform: uppercase; margin-bottom: 10px; font-weight: 700; }}
   .field-label {{ font-size: 12px; color: {MUTE}; margin: 2px 0 4px; }}
   /* 번호 뱃지 */
   .badge {{ display:inline-flex; width:22px; height:22px; border-radius:50%;
@@ -58,101 +60,74 @@ def css() -> str:
     border-radius:20px; }}
   .pill-off {{ background:{BEIGE}; color:{MUTE}; font-size:12px; padding:3px 10px;
     border-radius:20px; }}
-  /* 기본 버튼: 담백한 아웃라인(주황 남발 제거) */
-  .stButton button, .stDownloadButton button, .stFormSubmitButton button {{
-    background:{CARD} !important; color:{INK} !important;
-    border:1px solid {BORDER} !important; border-radius:8px !important;
+  /* 모든 버튼 '투명' + 아이콘 위주(배경·테두리 없음, hover 때만 옅은 베이지).
+     팝오버 트리거(stPopoverButton)도 같은 버튼이라 함께 투명 처리 — 결과 '진단 요약'의
+     내보내기/삭제가 흰 상자로 남지 않게. */
+  .stButton button, .stDownloadButton button, .stFormSubmitButton button,
+  [data-testid="stPopoverButton"] {{
+    background:transparent !important; color:{INK} !important;
+    border:1px solid transparent !important; border-radius:8px !important;
     font-weight:600 !important; box-shadow:none !important; transition:background .12s; }}
-  .stButton button *, .stDownloadButton button *, .stFormSubmitButton button * {{
-    color:{INK} !important; }}
+  .stButton button *, .stDownloadButton button *, .stFormSubmitButton button *,
+  [data-testid="stPopoverButton"] * {{ color:{INK} !important; }}
   .stButton button:hover:enabled, .stDownloadButton button:hover:enabled,
-  .stFormSubmitButton button:hover:enabled {{ background:{BEIGE} !important; }}
-  /* 강조 버튼(type="primary")만 캐러멜 — 진단 시작·전송 등 핵심 액션 */
+  .stFormSubmitButton button:hover:enabled,
+  [data-testid="stPopoverButton"]:hover:enabled {{ background:{BEIGE} !important; }}
+  /* 팝오버 트리거의 ▾ 캐러멜만 숨김. 팝오버 안 아이콘(stIconMaterial)은 ▾ 캐러멜뿐이고
+     (라벨 아이콘은 아래 role=img 글리프라 다른 요소), 목록의 접이식은 stExpander 라
+     여기 영향 없음 → 항목별 결과의 › 는 그대로 유지된다. */
+  [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] {{ display:none !important; }}
+  /* 라벨에 넣은 :material/…: 는 role=img 글리프(Material Symbols, 기본 14px)로 렌더된다.
+     '기능 버튼'이라 눈에 확 띄도록 크게 키운다(상태 줄·결과 요약·파일 행 등 공통). */
+  .stButton button span[role="img"],
+  .stDownloadButton button span[role="img"],
+  .stFormSubmitButton button span[role="img"],
+  [data-testid="stPopoverButton"] span[role="img"] {{ font-size:38px !important; line-height:1; }}
+  /* icon= 파라미터 아이콘(사이드바 네비 등)은 stIconMaterial — 글씨(16px)와 어울리게 */
+  [data-testid="stSidebar"] .stButton button [data-testid="stIconMaterial"] {{ font-size:22px !important; }}
+  /* 팝오버 본문 안 형식 선택(아이콘+글자)의 아이콘은 글자와 어울리게 작게 */
+  [data-testid="stPopoverBody"] .stDownloadButton button span[role="img"] {{ font-size:20px !important; }}
+  /* 강조 버튼(type="primary", 예: 시작) — 투명 배경 + 캐러멜 아이콘 */
   .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {{
-    background:{BTN} !important; color:#fff !important; border:none !important; }}
+    background:transparent !important; color:{BTN} !important; border:1px solid transparent !important; }}
   .stButton button[kind="primary"] *, .stFormSubmitButton button[kind="primary"] * {{
-    color:#fff !important; }}
+    color:{BTN} !important; }}
   .stButton button[kind="primary"]:hover:enabled,
-  .stFormSubmitButton button[kind="primary"]:hover:enabled {{ background:{BTN_D} !important; }}
-  /* 비활성은 확실히 연하게 */
-  .stButton button:disabled, .stFormSubmitButton button:disabled {{
-    background:{BEIGE} !important; cursor:not-allowed; }}
-  .stButton button:disabled * {{ color:{MUTE} !important; }}
-  /* 테두리 컨테이너를 베이지 패널로 */
-  div[data-testid="stVerticalBlockBorderWrapper"] {{
-    background:{BEIGE}; border:1px solid {BORDER}; border-radius:14px; }}
-  /* ── 작성 바(.wapt-bar) = 칩 한 줄 + 입력줄을 '하나의 둥근 바'로 ──
-     Streamlit 1.59.1 엔 stVerticalBlockBorderWrapper 가 없고, 테두리는
-     [data-testid=stVerticalBlock] 가 그린다(border 1px). 자식 결합자
-     ':has(> stElementContainer .wapt-bar)' 로 '마커를 직접 품은 그 컨테이너'만 집고
-     바깥 메인 블록(직접 자식이 stLayoutWrapper)은 제외한다. */
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar){{
-    border-radius:22px !important; background:{CARD} !important;
-    padding:8px 14px !important; box-shadow:0 1px 4px rgba(61,43,31,.08); }}
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    div[data-testid="stTextInput"] input{{
-    border:none !important; background:transparent !important; box-shadow:none !important;
-    font-size:14px !important; }}
-  /* ── popover 트리거 = '아이콘+라벨 pill'(전역; 앱 내 popover 는 컨트롤 칩뿐) ──
-     통일된 높이(32px)·radius, 큰 ▾ 캐럿 제거, 라벨 절대 잘림 금지(nowrap).
-     Streamlit 1.59.1 DOM: 트리거=stPopoverButton, 캐럿=stIconMaterial,
-     라벨=stMarkdownContainer p. */
-  [data-testid="stPopoverButton"]{{
-    background:{BEIGE} !important; border:1px solid {BORDER} !important; box-shadow:none !important;
-    height:30px !important; min-height:30px !important; padding:0 11px !important;
-    border-radius:15px !important; white-space:nowrap !important;
-    width:auto !important; max-width:none !important;
-    display:inline-flex !important; align-items:center !important; justify-content:center !important; }}
-  [data-testid="stPopoverButton"]:hover{{
-    background:{WAIT} !important; border-color:{CARAMEL} !important; }}
-  /* ▾ 캐럿 — 숨기지 말고 '아주 작고 흐리게' 1개만: "누르면 옵션이 열린다" 신호 */
-  [data-testid="stPopoverButton"] [data-testid="stIconMaterial"]{{
-    display:inline-flex !important; font-size:13px !important; color:{MUTE} !important;
-    opacity:.5 !important; margin-left:3px !important; }}
-  /* 라벨 2톤 — 필드명은 흐리게(MUTE), 값(**볼드**)은 진하게(INK): '항목: 값' 컨트롤처럼.
-     작은 포인트·한 줄·ellipsis 잘림 금지. */
-  [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"]{{
-    overflow:visible !important; max-width:none !important; }}
-  [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] p{{
-    font-size:11px !important; line-height:1 !important; margin:0 !important;
-    color:{MUTE} !important; font-weight:600 !important; white-space:nowrap !important;
-    overflow:visible !important; text-overflow:clip !important; }}
-  [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] p strong{{
-    color:{INK} !important; font-weight:800 !important; }}
-  /* 칩 줄 간격 축소 */
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    [data-testid="stHorizontalBlock"]{{ gap:6px !important; align-items:center !important; }}
-  /* ── 칩 컬럼을 '내용 폭'(flex:0 0 auto)으로 ──────────────────────────────
-     Streamlit 기본 컬럼은 flex 1 1 <%> 라 폭이 고정돼 라벨이 길면 ellipsis 로
-     잘린다(폰트 폭은 OS 마다 달라 헤드리스에선 안 잘려도 실브라우저에선 잘림).
-     컬럼을 내용 폭으로 만들면 컬럼=칩폭 → 어떤 폰트에서도 잘리지 않는다. */
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    [data-testid="stColumn"]{{ flex:0 0 auto !important; width:auto !important;
-    min-width:0 !important; }}
-  /* 단, 입력칸(폼 첫 컬럼)은 넓게 늘어나게 유지 */
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    [data-testid="stForm"] [data-testid="stColumn"]:first-child{{
-    flex:1 1 auto !important; width:auto !important; }}
-  /* 전송 ↑ — 원형 강조 */
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    .stFormSubmitButton button{{ border-radius:50% !important; width:40px; min-width:40px;
-    height:40px; padding:0 !important; }}
-  /* 진단 시작/중지(▶/⏸) — 칩 줄의 강조 아이콘 버튼, pill 높이에 맞춤 */
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    .stButton button[kind="primary"]{{ height:32px !important; min-height:32px !important;
-    border-radius:16px !important; padding:0 14px !important; }}
+  .stFormSubmitButton button[kind="primary"]:hover:enabled {{ background:{BEIGE} !important; }}
+  /* 비활성 — 투명 배경 + 흐린 아이콘 */
+  .stButton button:disabled, .stDownloadButton button:disabled,
+  .stFormSubmitButton button:disabled {{ background:transparent !important; cursor:not-allowed; }}
+  .stButton button:disabled *, .stDownloadButton button:disabled * {{ color:{MUTE} !important; }}
+  /* 사이드바 활성 네비(진단/결과/파일 중 현재)는 예외로 캐러멜 채움 유지 */
+  [data-testid="stSidebar"] .stButton button[kind="primary"] {{
+    background:{BTN} !important; color:#fff !important; }}
+  [data-testid="stSidebar"] .stButton button[kind="primary"] * {{ color:#fff !important; }}
+  /* 패널(st.container(border=True)) — 안 배경을 페이지보다 진하게({PANEL_BG}) + 굵은(4px)
+     진한 테두리로 '안(패널)과 밖(페이지)' 색을 확실히 구분. 모든 페이지 공통.
+     ※ Streamlit 1.67 은 테두리를 stVerticalBlock 이 그리는데 '테두리 있는 컨테이너'만
+       집을 안정적 선택자가 없다(emotion 해시는 버전마다 바뀜). 그래서 app.py 가 패널마다
+       넣는 마커(.wapt-panel)를 stable testid 와 함께 :has 로 집어 '그 컨테이너'만 꾸민다. */
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-panel){{
+    background:{PANEL_BG} !important; border:1px solid {PANEL_BORDER} !important;
+    border-radius:12px !important; }}
+  /* 마커 자체는 자리를 차지하지 않게 숨긴다(:has 는 display:none 이어도 매칭됨) */
+  [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] .wapt-panel){{
+    display:none !important; }}
   /* 'Press Enter to submit form' 등 입력 힌트 숨김 */
   [data-testid="InputInstructions"]{{ display:none !important; }}
-  /* Burp 토글 — 라벨 'Burp' pill 높이선 세로 가운데 + 'Bur/p' 세로 줄바꿈 금지(nowrap) */
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    [data-testid="stToggle"]{{ min-height:30px; display:flex; align-items:center; }}
-  [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .wapt-bar)
-    [data-testid="stToggle"] label{{ white-space:nowrap !important; flex-wrap:nowrap !important; }}
-  [data-testid="stToggle"] label [data-testid="stMarkdownContainer"]{{
-    overflow:visible !important; max-width:none !important; }}
-  [data-testid="stToggle"] label [data-testid="stMarkdownContainer"] p{{
-    font-size:11px !important; margin:0 !important; color:{INK} !important;
-    font-weight:700 !important; white-space:nowrap !important; }}
+  /* 사이드바 네비 버튼(진단/결과/파일) — 단색 아이콘+볼드, 글씨 키우고 왼쪽 정렬.
+     투명 2px 테두리로 활성·비활성 크기 통일. */
+  [data-testid="stSidebar"] .stButton button{{
+    font-size:16px !important; font-weight:700 !important;
+    justify-content:flex-start !important; padding:8px 12px !important;
+    border:2px solid transparent !important; }}
+  [data-testid="stSidebar"] .stButton button *{{
+    font-size:16px !important; font-weight:700 !important; }}
+  /* 비활성(secondary) 항목 — 배경·테두리 모두 투명(텍스트+아이콘만). 활성(진단)은 캐러멜 유지 */
+  [data-testid="stSidebar"] .stButton button[kind="secondary"]{{
+    background:transparent !important; border-color:transparent !important; box-shadow:none !important; }}
+  [data-testid="stSidebar"] .stButton button[kind="secondary"]:hover:enabled{{
+    background:{BEIGE} !important; }}
   /* 라이브 영상 iframe — st.iframe 에 넘긴 16:9 고정 치수(818x460)를 '그대로' 쓴다.
      aspect-ratio 로 높이를 재계산하지 않으므로 st.iframe height 와 어긋나지 않음
      → 박스 밖으로 넘치거나 아래 토글/Burp 줄과 겹치지 않는다. 좁으면 max-width 로만 축소. */
@@ -283,6 +258,7 @@ def step_log(steps) -> str:
             f" <span style='color:{INK};'>{text}</span></div>")
     body = "".join(rows) or f"<span style='color:{MUTE};'>대기 중 — 아직 로그 없음</span>"
     # 진단 중 나오는 문구는 맑은 고딕(가독성). 코드/URL 은 개별 code 태그가 D2Coding 처리.
-    return (f"<div style='background:{CREAM}; border:1px solid {BORDER}; border-radius:10px;"
-            f" padding:10px 12px; font-family:\"Malgun Gothic\",\"맑은 고딕\",sans-serif;"
+    # ※ 테두리 없음 — 이 로그는 테두리 있는 expander 안에 들어가므로, 자체 테두리를 두면
+    #   expander 밑변과 선이 겹쳐(이중선) 보인다. 프레임은 expander 가 그린다.
+    return (f"<div style='font-family:\"Malgun Gothic\",\"맑은 고딕\",sans-serif;"
             f" font-size:12px; line-height:1.9;'>{body}</div>")
