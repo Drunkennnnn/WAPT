@@ -60,19 +60,33 @@ def css() -> str:
     border-radius:20px; }}
   .pill-off {{ background:{BEIGE}; color:{MUTE}; font-size:12px; padding:3px 10px;
     border-radius:20px; }}
-  /* 모든 버튼 '투명' + 아이콘 위주(배경·테두리 없음, hover 때만 옅은 베이지). */
-  .stButton button, .stDownloadButton button, .stFormSubmitButton button {{
+  /* 모든 버튼 '투명' + 아이콘 위주(배경·테두리 없음, hover 때만 옅은 베이지).
+     팝오버 트리거(stPopoverButton)도 같은 버튼이라 함께 투명 처리 — 결과 '진단 요약'의
+     내보내기/삭제가 흰 상자로 남지 않게. */
+  .stButton button, .stDownloadButton button, .stFormSubmitButton button,
+  [data-testid="stPopoverButton"] {{
     background:transparent !important; color:{INK} !important;
     border:1px solid transparent !important; border-radius:8px !important;
     font-weight:600 !important; box-shadow:none !important; transition:background .12s; }}
-  .stButton button *, .stDownloadButton button *, .stFormSubmitButton button * {{
-    color:{INK} !important; }}
+  .stButton button *, .stDownloadButton button *, .stFormSubmitButton button *,
+  [data-testid="stPopoverButton"] * {{ color:{INK} !important; }}
   .stButton button:hover:enabled, .stDownloadButton button:hover:enabled,
-  .stFormSubmitButton button:hover:enabled {{ background:{BEIGE} !important; }}
-  /* 아이콘 버튼의 Material 아이콘은 조금 크게(단색, 텍스트색을 따라감) */
-  .stButton button [data-testid="stIconMaterial"],
-  .stDownloadButton button [data-testid="stIconMaterial"],
-  .stFormSubmitButton button [data-testid="stIconMaterial"] {{ font-size:20px !important; }}
+  .stFormSubmitButton button:hover:enabled,
+  [data-testid="stPopoverButton"]:hover:enabled {{ background:{BEIGE} !important; }}
+  /* 팝오버 트리거의 ▾ 캐러멜만 숨김. 팝오버 안 아이콘(stIconMaterial)은 ▾ 캐러멜뿐이고
+     (라벨 아이콘은 아래 role=img 글리프라 다른 요소), 목록의 접이식은 stExpander 라
+     여기 영향 없음 → 항목별 결과의 › 는 그대로 유지된다. */
+  [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] {{ display:none !important; }}
+  /* 라벨에 넣은 :material/…: 는 role=img 글리프(Material Symbols, 기본 14px)로 렌더된다.
+     아이콘 버튼이 너무 작아 보이므로 버튼·다운로드·팝오버 트리거 안에서 크게 키운다. */
+  .stButton button span[role="img"],
+  .stDownloadButton button span[role="img"],
+  .stFormSubmitButton button span[role="img"],
+  [data-testid="stPopoverButton"] span[role="img"] {{ font-size:30px !important; line-height:1; }}
+  /* icon= 파라미터 아이콘(사이드바 네비 등)은 stIconMaterial — 글씨(16px)와 어울리게 */
+  [data-testid="stSidebar"] .stButton button [data-testid="stIconMaterial"] {{ font-size:20px !important; }}
+  /* 팝오버 본문 안 형식 선택(아이콘+글자)의 아이콘은 글자와 어울리게 작게 */
+  [data-testid="stPopoverBody"] .stDownloadButton button span[role="img"] {{ font-size:20px !important; }}
   /* 강조 버튼(type="primary", 예: 시작) — 투명 배경 + 캐러멜 아이콘 */
   .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {{
     background:transparent !important; color:{BTN} !important; border:1px solid transparent !important; }}
@@ -244,6 +258,7 @@ def step_log(steps) -> str:
             f" <span style='color:{INK};'>{text}</span></div>")
     body = "".join(rows) or f"<span style='color:{MUTE};'>대기 중 — 아직 로그 없음</span>"
     # 진단 중 나오는 문구는 맑은 고딕(가독성). 코드/URL 은 개별 code 태그가 D2Coding 처리.
-    return (f"<div style='background:{CREAM}; border:1px solid {BORDER}; border-radius:10px;"
-            f" padding:10px 12px; font-family:\"Malgun Gothic\",\"맑은 고딕\",sans-serif;"
+    # ※ 테두리 없음 — 이 로그는 테두리 있는 expander 안에 들어가므로, 자체 테두리를 두면
+    #   expander 밑변과 선이 겹쳐(이중선) 보인다. 프레임은 expander 가 그린다.
+    return (f"<div style='font-family:\"Malgun Gothic\",\"맑은 고딕\",sans-serif;"
             f" font-size:12px; line-height:1.9;'>{body}</div>")
