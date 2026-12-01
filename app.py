@@ -776,8 +776,9 @@ def _render_settings_panel():
     if sel and sel.strip() != (ss.host or ""):
         _remember_host(sel)
 
-    ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
-                      index=0 if ss.env == "조치 전" else 1, horizontal=True)
+    # '대상 환경(조치 전/후)' 선택 위젯은 제거(요청). ss.env 는 결과 표기·저장에
+    # 계속 쓰이므로 값만 유지한다(없으면 기본 '조치 전').
+    ss.env = ss.get("env") or "조치 전"
 
     _hr()
     labels = [f"{it['code']} · {it['name']}" for it in ITEMS] + [_ALL_LABEL]
@@ -832,23 +833,22 @@ def _render_browser_burp_panel():
 
 
 def _render_model_footer():
-    """채팅 입력창 아래 — 아이콘 3개: 모델 선택 · 키/모델 관리(열쇠) · 사용량(새로고침).
+    """채팅 입력창 옆 ⋮(더보기) 메뉴 하나 — 모델 선택·키/모델 관리·API 사용량을 모두 담는다.
 
-    예전의 모델 selectbox + ⚙ 팝오버를 아이콘 버튼들로 바꿨다. 현재 모델명은
-    사이드바 하단에 이미 보이므로 여기선 아이콘만 둔다(가로로 안 길어짐).
+    예전엔 아이콘 3개(모델·열쇠·새로고침)를 입력창 아래 줄에 따로 뒀는데, 요청대로
+    입력창 옆 '점 세 개(⋮)' 팝오버 하나에 탭으로 몰아넣었다. 현재 모델명은 사이드바
+    하단에 이미 보인다.
     """
     s = config.get_settings()
-    c1, c2, c3, _sp = st.columns([0.7, 0.7, 0.7, 5], gap="small")
-    # 모델 선택 — 클릭하면 팝오버에 모델 목록(드롭다운)이 뜬다.
-    with c1.popover(":material/smart_toy:", use_container_width=True, help="모델 선택"):
-        _render_model_picker(s)
-    # 열쇠 — 키 변경 · 모델 목록 불러오기 · 현재 모델 .env 저장(예전 ⚙ 안의 설정들).
-    with c2.popover(":material/key:", use_container_width=True,
-                    help="API 키 · 모델 목록 불러오기 · .env 저장"):
-        _render_model_panel(s, show_select=False)
-    # 새로고침 — 클릭해 API 사용량 조회(도넛).
-    with c3.popover(":material/refresh:", use_container_width=True, help="API 사용량"):
-        _render_usage(s)
+    with st.popover(":material/more_vert:", use_container_width=True,
+                    help="모델 · API 키 · 사용량"):
+        t_model, t_key, t_usage = st.tabs(["모델", "키·저장", "사용량"])
+        with t_model:    # 모델 선택(드롭다운)
+            _render_model_picker(s)
+        with t_key:      # 키 변경 · 모델 목록 불러오기 · 현재 모델 .env 저장
+            _render_model_panel(s, show_select=False)
+        with t_usage:    # API 사용량(새로고침 + 도넛)
+            _render_usage(s)
 
 
 def _render_model_picker(s):
@@ -1162,8 +1162,13 @@ def render_scan_page():
         st.fragment(_chat_history_frag,
                     run_every=(0.8 if ss.get("chat_active") else None),
                     key="wapt_chat_hist")()
-        _render_chat_input()
-        _render_model_footer()      # 입력창 아래 모델 선택(클로드식) + ⚙(키·목록·사용량)
+        # 입력창 '옆에' ⋮(더보기) 메뉴 하나 — 그 안에 모델·키·사용량을 모두 넣는다.
+        more_col, ci_col = st.columns([1, 16], gap="small",
+                                      vertical_alignment="center")
+        with more_col:
+            _render_model_footer()
+        with ci_col:
+            _render_chat_input()
 
 
 # ── 결과 내보내기(JSON·CSV·Markdown) ───────────────────────
