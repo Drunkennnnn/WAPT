@@ -832,27 +832,41 @@ def _render_browser_burp_panel():
 
 
 def _render_model_footer():
-    """채팅 입력창 바로 아래 모델 선택(클로드식) — 작은 selectbox + ⚙ 팝오버.
+    """채팅 입력창 아래 — 아이콘 3개: 모델 선택 · 키/모델 관리(열쇠) · 사용량(새로고침).
 
-    ⚙ 팝오버 안에 키 설정·모델 목록 불러오기·현재 모델 .env 저장·사용량을 모은다
-    (예전 '모델·API' 탭 내용). 긴 버튼들이 좁은 팝오버 안으로 들어가 가로로 안 길어진다.
+    예전의 모델 selectbox + ⚙ 팝오버를 아이콘 버튼들로 바꿨다. 현재 모델명은
+    사이드바 하단에 이미 보이므로 여기선 아이콘만 둔다(가로로 안 길어짐).
     """
     s = config.get_settings()
+    c1, c2, c3, _sp = st.columns([0.7, 0.7, 0.7, 5], gap="small")
+    # 모델 선택 — 클릭하면 팝오버에 모델 목록(드롭다운)이 뜬다.
+    with c1.popover(":material/smart_toy:", use_container_width=True, help="모델 선택"):
+        _render_model_picker(s)
+    # 열쇠 — 키 변경 · 모델 목록 불러오기 · 현재 모델 .env 저장(예전 ⚙ 안의 설정들).
+    with c2.popover(":material/key:", use_container_width=True,
+                    help="API 키 · 모델 목록 불러오기 · .env 저장"):
+        _render_model_panel(s, show_select=False)
+    # 새로고침 — 클릭해 API 사용량 조회(도넛).
+    with c3.popover(":material/refresh:", use_container_width=True, help="API 사용량"):
+        _render_usage(s)
+
+
+def _render_model_picker(s):
+    """모델 선택(팝오버 안) — 현재 목록에서 고르면 즉시 적용.
+
+    목록은 불러온 전체(ss.model_list) 또는 기본 CURATED. 전체 목록은 열쇠 팝오버의
+    ‘모델 목록 불러오기’로 채운다.
+    """
     opts = list(ss.model_list) if ss.model_list else list(model_config.CURATED)
     if s.llm_model not in opts:
         opts = [s.llm_model] + opts
-    c1, c2 = st.columns([6, 1], gap="small")
-    sel = c1.selectbox("모델", opts, index=opts.index(s.llm_model),
-                       label_visibility="collapsed", key="model_footer_sel")
+    st.caption("구동 모델")
+    sel = st.selectbox("모델", opts, index=opts.index(s.llm_model),
+                       label_visibility="collapsed", key="model_pick_sel")
     if sel != s.llm_model:
         model_config.apply_runtime(model=sel)
         st.rerun()
-    with c2.popover(":material/settings:", use_container_width=True,
-                    help="API 키 · 모델 목록 · 사용량"):
-        with st.container(height=360):
-            _render_model_panel(s, show_select=False)
-            _hr("10px 0")
-            _render_usage(s)
+    st.caption("목록이 짧으면 🔑(열쇠)에서 ‘모델 목록 불러오기’로 전체를 가져오세요.")
 
 
 # ── 실행(홈): 라이브 영상 / 로그 / 발견 / 채팅 ──────────────
@@ -1135,8 +1149,9 @@ def render_scan_page():
     # 라이브 뷰(브라우저) — 탭 없이 바로. ★ main run(영상 깜빡임 방지)
     _render_browser()
     _render_burp_count()
-    # 진행 로그 — 라이브 뷰 '아래', 겹치지 않게 접이식(펼칠 때만 보임)
-    with st.expander("진행 로그", expanded=False):
+    # 진행 로그 — 라이브 뷰 '아래', 겹치지 않게 접이식(펼칠 때만 보임).
+    # 라벨 텍스트 대신 터미널(로그) 아이콘만 둔다.
+    with st.expander(":material/terminal:", expanded=False):
         st.fragment(_log_frag,
                     run_every=(1.0 if ss.active_scan else None), key="wapt_log")()
 
