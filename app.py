@@ -776,8 +776,9 @@ def _render_settings_panel():
     if sel and sel.strip() != (ss.host or ""):
         _remember_host(sel)
 
-    ss.env = st.radio("대상 환경", ["조치 전", "조치 후"],
-                      index=0 if ss.env == "조치 전" else 1, horizontal=True)
+    # '대상 환경(조치 전/후)' 선택 위젯은 제거(요청). ss.env 는 결과 표기·저장에
+    # 계속 쓰이므로 값만 유지한다(없으면 기본 '조치 전').
+    ss.env = ss.get("env") or "조치 전"
 
     _hr()
     labels = [f"{it['code']} · {it['name']}" for it in ITEMS] + [_ALL_LABEL]
@@ -832,27 +833,40 @@ def _render_browser_burp_panel():
 
 
 def _render_model_footer():
-    """채팅 입력창 바로 아래 모델 선택(클로드식) — 작은 selectbox + ⚙ 팝오버.
+    """채팅 입력창 옆 ⋮(더보기) 메뉴 하나 — 모델 선택·키/모델 관리·API 사용량을 모두 담는다.
 
-    ⚙ 팝오버 안에 키 설정·모델 목록 불러오기·현재 모델 .env 저장·사용량을 모은다
-    (예전 '모델·API' 탭 내용). 긴 버튼들이 좁은 팝오버 안으로 들어가 가로로 안 길어진다.
+    예전엔 아이콘 3개(모델·열쇠·새로고침)를 입력창 아래 줄에 따로 뒀는데, 요청대로
+    입력창 옆 '점 세 개(⋮)' 팝오버 하나에 탭으로 몰아넣었다. 현재 모델명은 사이드바
+    하단에 이미 보인다.
     """
     s = config.get_settings()
+    with st.popover(":material/more_vert:", use_container_width=True,
+                    help="모델 · API 키 · 사용량"):
+        t_model, t_key, t_usage = st.tabs(["모델", "키·저장", "사용량"])
+        with t_model:    # 모델 선택(드롭다운)
+            _render_model_picker(s)
+        with t_key:      # 키 변경 · 모델 목록 불러오기 · 현재 모델 .env 저장
+            _render_model_panel(s, show_select=False)
+        with t_usage:    # API 사용량(새로고침 + 도넛)
+            _render_usage(s)
+
+
+def _render_model_picker(s):
+    """모델 선택(팝오버 안) — 현재 목록에서 고르면 즉시 적용.
+
+    목록은 불러온 전체(ss.model_list) 또는 기본 CURATED. 전체 목록은 열쇠 팝오버의
+    ‘모델 목록 불러오기’로 채운다.
+    """
     opts = list(ss.model_list) if ss.model_list else list(model_config.CURATED)
     if s.llm_model not in opts:
         opts = [s.llm_model] + opts
-    c1, c2 = st.columns([6, 1], gap="small")
-    sel = c1.selectbox("모델", opts, index=opts.index(s.llm_model),
-                       label_visibility="collapsed", key="model_footer_sel")
+    st.caption("구동 모델")
+    sel = st.selectbox("모델", opts, index=opts.index(s.llm_model),
+                       label_visibility="collapsed", key="model_pick_sel")
     if sel != s.llm_model:
         model_config.apply_runtime(model=sel)
         st.rerun()
-    with c2.popover(":material/settings:", use_container_width=True,
-                    help="API 키 · 모델 목록 · 사용량"):
-        with st.container(height=360):
-            _render_model_panel(s, show_select=False)
-            _hr("10px 0")
-            _render_usage(s)
+    st.caption("목록이 짧으면 🔑(열쇠)에서 ‘모델 목록 불러오기’로 전체를 가져오세요.")
 
 
 # ── 실행(홈): 라이브 영상 / 로그 / 발견 / 채팅 ──────────────
@@ -1135,8 +1149,9 @@ def render_scan_page():
     # 라이브 뷰(브라우저) — 탭 없이 바로. ★ main run(영상 깜빡임 방지)
     _render_browser()
     _render_burp_count()
-    # 진행 로그 — 라이브 뷰 '아래', 겹치지 않게 접이식(펼칠 때만 보임)
-    with st.expander("진행 로그", expanded=False):
+    # 진행 로그 — 라이브 뷰 '아래', 겹치지 않게 접이식(펼칠 때만 보임).
+    # 라벨 텍스트 대신 터미널(로그) 아이콘만 둔다.
+    with st.expander(":material/terminal:", expanded=False):
         st.fragment(_log_frag,
                     run_every=(1.0 if ss.active_scan else None), key="wapt_log")()
 
@@ -1147,8 +1162,13 @@ def render_scan_page():
         st.fragment(_chat_history_frag,
                     run_every=(0.8 if ss.get("chat_active") else None),
                     key="wapt_chat_hist")()
-        _render_chat_input()
-        _render_model_footer()      # 입력창 아래 모델 선택(클로드식) + ⚙(키·목록·사용량)
+        # 입력창 '옆에' ⋮(더보기) 메뉴 하나 — 그 안에 모델·키·사용량을 모두 넣는다.
+        more_col, ci_col = st.columns([1, 16], gap="small",
+                                      vertical_alignment="center")
+        with more_col:
+            _render_model_footer()
+        with ci_col:
+            _render_chat_input()
 
 
 # ── 결과 내보내기(JSON·CSV·Markdown) ───────────────────────

@@ -87,6 +87,10 @@ def css() -> str:
   [data-testid="stSidebar"] .stButton button [data-testid="stIconMaterial"] {{ font-size:22px !important; }}
   /* 팝오버 본문 안 형식 선택(아이콘+글자)의 아이콘은 글자와 어울리게 작게 */
   [data-testid="stPopoverBody"] .stDownloadButton button span[role="img"] {{ font-size:20px !important; }}
+  /* 접이식(expander) 라벨에 아이콘만 넣은 경우(진행 로그=터미널) — 글리프를 키운다.
+     결과 항목 expander 는 라벨이 '텍스트'(유니코드 점 포함)라 role=img 글리프가 없어
+     영향 없음(아이콘만 넣은 로그 expander 에만 적용). */
+  [data-testid="stExpander"] summary span[role="img"] {{ font-size:22px !important; }}
   /* 강조 버튼(type="primary", 예: 시작) — 투명 배경 + 캐러멜 아이콘 */
   .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {{
     background:transparent !important; color:{BTN} !important; border:1px solid transparent !important; }}
