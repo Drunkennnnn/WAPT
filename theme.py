@@ -48,8 +48,8 @@ def css() -> str:
   .stApp {{ background: {CREAM}; }}
   h1, h2, h3, h4, p, span, div, label {{ color: {INK}; }}
   /* 패널 라벨 (제어·라이브·결과 등) */
-  .panel-label {{ font-size: 12px; letter-spacing: .08em; color: {MUTE};
-    text-transform: uppercase; margin-bottom: 10px; font-weight: 600; }}
+  .panel-label {{ font-size: 13px; letter-spacing: .06em; color: {CARAMEL};
+    text-transform: uppercase; margin-bottom: 10px; font-weight: 700; }}
   .field-label {{ font-size: 12px; color: {MUTE}; margin: 2px 0 4px; }}
   /* 번호 뱃지 */
   .badge {{ display:inline-flex; width:22px; height:22px; border-radius:50%;
@@ -78,13 +78,13 @@ def css() -> str:
      여기 영향 없음 → 항목별 결과의 › 는 그대로 유지된다. */
   [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] {{ display:none !important; }}
   /* 라벨에 넣은 :material/…: 는 role=img 글리프(Material Symbols, 기본 14px)로 렌더된다.
-     아이콘 버튼이 너무 작아 보이므로 버튼·다운로드·팝오버 트리거 안에서 크게 키운다. */
+     '기능 버튼'이라 눈에 확 띄도록 크게 키운다(상태 줄·결과 요약·파일 행 등 공통). */
   .stButton button span[role="img"],
   .stDownloadButton button span[role="img"],
   .stFormSubmitButton button span[role="img"],
-  [data-testid="stPopoverButton"] span[role="img"] {{ font-size:30px !important; line-height:1; }}
+  [data-testid="stPopoverButton"] span[role="img"] {{ font-size:38px !important; line-height:1; }}
   /* icon= 파라미터 아이콘(사이드바 네비 등)은 stIconMaterial — 글씨(16px)와 어울리게 */
-  [data-testid="stSidebar"] .stButton button [data-testid="stIconMaterial"] {{ font-size:20px !important; }}
+  [data-testid="stSidebar"] .stButton button [data-testid="stIconMaterial"] {{ font-size:22px !important; }}
   /* 팝오버 본문 안 형식 선택(아이콘+글자)의 아이콘은 글자와 어울리게 작게 */
   [data-testid="stPopoverBody"] .stDownloadButton button span[role="img"] {{ font-size:20px !important; }}
   /* 강조 버튼(type="primary", 예: 시작) — 투명 배경 + 캐러멜 아이콘 */

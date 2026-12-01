@@ -915,7 +915,10 @@ _VIDEO_TMPL = """<!doctype html><html><head><meta charset="utf-8">
 # 내부 영상은 object-fit:contain 으로 실제 크롬 화면(16:9) 비율을 그대로 유지한다.
 # 대기/스크린샷 화면은 aspect-ratio:16/9 로 폭에 맞춰 완전 반응형(항상 정확히 16:9).
 # 실시간 영상은 컴포넌트 특성상 높이가 고정이라, 흔한 본문폭에서 16:9 에 가까운 값으로 둔다.
-_LIVE_H = 620
+_LIVE_H = 480
+# 대기/스크린샷 박스는 폭(본문 전체)에 맞춰 16:9 지만, 넓은 화면에선 너무 커지므로
+# 높이를 이 값으로 캡한다(화면 비율을 조금 줄임) — 폭은 위 세 패널과 계속 일치.
+_LIVE_MAXH = 480
 
 
 def _render_browser():
@@ -932,18 +935,20 @@ def _render_browser():
         components.html(html, height=_LIVE_H, scrolling=False)
     elif ss.live_shot:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.PANEL_BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; max-height:{_LIVE_MAXH}px;"
+            f" border:1px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:#000; overflow:hidden; display:flex;"
             f" align-items:center; justify-content:center;'>"
             f"<img src='{ss.live_shot}' style='width:100%; height:100%;"
             f" object-fit:contain;'/></div>", unsafe_allow_html=True)
     else:
         st.markdown(
-            f"<div style='width:100%; aspect-ratio:16/9; border:1px solid {theme.PANEL_BORDER};"
+            f"<div style='width:100%; aspect-ratio:16/9; max-height:{_LIVE_MAXH}px;"
+            f" border:1px solid {theme.PANEL_BORDER};"
             f" border-radius:10px; background:{theme.PANEL_BG}; overflow:hidden; display:flex;"
             f" flex-direction:column; align-items:center; justify-content:center;"
             f" gap:6px; color:{theme.MUTE};'>"
-            f"<div style='font-size:12px;'>브라우저 대기 중</div></div>",
+            f"<div style='font-size:13px;'>브라우저 대기 중</div></div>",
             unsafe_allow_html=True)
 
 
@@ -1003,16 +1008,18 @@ def _status_fragment():
 
     # 제목('상태')과 테두리는 바깥(render_scan_page)이 그린다 → 여기선 스크롤 내용만.
     # 1/3 폭이라 세로로 쌓는다: 상태 pill + 동작 → 진행·취약 → 설정 요약 → 버튼 한 줄.
+    # 글씨 위계: 상태 알약(13/800) ≥ 진행·취약 수치(취약은 15/700 로 강조) > 동작(13) > 요약(11).
     st.markdown(
-        f"<div style='display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
-        f" font-size:12px;'>"
-        f"<span style='background:{col}22; color:{col}; font-weight:700;"
+        f"<div style='display:flex; gap:8px; align-items:center; flex-wrap:wrap;'>"
+        f"<span style='background:{col}22; color:{col}; font-weight:800; font-size:13px;"
         f" padding:3px 11px; border-radius:20px;'>{state}</span>"
-        f"<span style='color:{theme.INK};'>{action}</span></div>"
-        f"<div style='font-size:12px; margin-top:4px;'>"
-        f"<span style='color:{theme.MUTE};'>진행 {done}/{len(ITEMS)}</span>"
-        f"<span style='color:{theme.VULN}; font-weight:600;'> · 취약 {vuln}</span></div>"
-        f"<div style='font-size:11px; color:{theme.MUTE}; margin:4px 0 8px;'>"
+        f"<span style='color:{theme.INK}; font-size:13px;'>{action}</span></div>"
+        f"<div style='margin-top:5px;'>"
+        f"<span style='color:{theme.MUTE}; font-size:13px;'>진행 "
+        f"<b style='color:{theme.INK};'>{done}</b>/{len(ITEMS)}</span>"
+        f"<span style='color:{theme.VULN}; font-weight:700; font-size:15px;'>"
+        f" · 취약 {vuln}</span></div>"
+        f"<div style='font-size:11px; color:{theme.MUTE}; margin:5px 0 8px;'>"
         f"{summary}</div>", unsafe_allow_html=True)
     c = st.columns(3, gap="small")
     if c[0].button(":material/pause:", use_container_width=True, disabled=not ss.active_scan,
@@ -1099,8 +1106,9 @@ def _top_panel(title: str):
     → 세 패널 높이가 '상태' 높이로 같아지고, 제목은 스크롤해도 고정된다.
     """
     box = _panel()
-    box.markdown(f"<div style='font-weight:700; color:{theme.INK}; font-size:13px;"
-                 f" margin-bottom:6px;'>{title}</div>", unsafe_allow_html=True)
+    # 패널 제목 — 위계상 '큰' 글씨(15px/800). 안쪽 라벨·힌트와 확실히 구분된다.
+    box.markdown(f"<div style='font-weight:800; color:{theme.INK}; font-size:15px;"
+                 f" margin-bottom:8px;'>{title}</div>", unsafe_allow_html=True)
     # 안쪽 스크롤 영역은 테두리 없이(바깥 패널 테두리만 보이게 — 이중 테두리 방지).
     return box.container(height=_TOP_INNER_H, border=False)
 
