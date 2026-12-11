@@ -1,6 +1,10 @@
-streamlit>=1.40
+﻿streamlit>=1.59.1     # st.chat_input(accept_file=), st.fragment(run_every=), st.iframe, st.segmented_control 모두 필요
+python-dotenv>=1.0     # .env 에서 OPENROUTER_API_KEY 등 로드 (config.py)
+openai>=1.40           # 명령 채팅 LLM (OpenRouter · OpenAI 호환, chat_agent.py)
+python-docx>=1.1       # 빈 워드 보고서 양식 채우기 (report_fill.py · fill_report 도구)
 
-# ── 실제 에이전트 연결 시 추가 (agent_runner._real_scan) ──
-# browser-use         # 헤드풀 크롬을 LLM이 모는 에이전트 루프
-# playwright          # browser-use 백엔드 (설치 후 `playwright install chromium`)
-# openai              # OpenRouter(OpenAI 호환)로 DeepSeek 호출
+# ── 실제 진단(DEMO=False) 때만 필요. UI/채팅만 쓰면 설치 불필요 ──
+# agent_runner._real_scan 이 lazy import 하므로 데모 모드엔 없어도 된다.
+# browser-use>=1.0,<2   # 헤드풀 크롬을 LLM이 모는 에이전트 (1.x: CDP 기반, playwright 불필요)
+#   - 별도 playwright 설치 불필요. 설치된 Google Chrome 을 CDP 로 사용한다.
+#   - Burp 경유는 크롬을 --proxy-server 로 직접 띄우고 .env 의 BROWSER_CDP_URL 로 붙인다.

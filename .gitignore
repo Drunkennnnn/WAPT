@@ -5,3 +5,9 @@ venv/
 .env
 .streamlit/secrets.toml
 
+
+# 진단 기록(대상 사이트 결과) — 저장소에 올리지 않음
+scan_history.json
+
+# 첨부·생성 파일 보관함(런타임 생성)
+files/
